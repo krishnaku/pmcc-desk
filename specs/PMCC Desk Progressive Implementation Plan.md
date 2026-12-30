@@ -1,162 +1,88 @@
-# PMCC Desk — Progressive Implementation Plan
+# PMCC Desk — Progressive implementation plan
 
-**Companion Specs:** `pmcc-desk-complete-spec.md` (v1.1), `pmcc-desk-tech-design.md` (v1.0)  
-**Primary Goal:** Evolve PMCC Desk from a local repo in small, testable stages so you can validate math, test real Tastytrade CSV exports, and tweak workflows before ever depending on Turso or Vercel.  
-**Audience:** Any developer or coding agent implementing from the repo.
+**Version 1.3 · December 30, 2026**
+[Product specification v1.4](PMCC%20Desk%20Complete%20Specification.md) · [Technical design v1.3](PMCC%20Desk%20Technical%20Design%20Document.md)
 
----
+**Start with Stage 0.** The first milestone is a reconciled campaign reconstructed from CSV without any provider connection. The first usable standalone workbench arrives in Stage 3. The first hosted release ends after Stage 8. Each stage produces a runnable increment. Stage commands below are scripts to implement in the new repository. They do not exist yet.
 
-## 1\. Local-First Portability Rules (Mandatory Across All Stages)
+## 1. Delivery rules
 
-1. **Default Local DB:** Default to a local SQLite file (e.g., `./data/pmcc-desk.db` via `better-sqlite3` or `@libsql/client` with `file:./data/pmcc-desk.db`). Only switch to remote Turso when `DB_URL` / `TURSO_DATABASE_URL` is explicitly configured.  
-2. **No Platform Coupling:** Do not import Vercel-specific SDKs, Edge-only APIs, or hosted cron assumptions into `src/domain/` or `src/application/`.  
-3. **Provider Ports:** Quote/SMA fetching must sit behind a `QuoteProvider` interface with a local fixture/mock adapter first so CSV import and decision workflows work offline.  
-4. **Clean Verification Gate at Every Stage:** Each stage ends with a concrete local run command, automated tests (unit/integration/E2E), and a real-CSV smoke check.  
-5. **Co-Evolving Acceptance Tests:** Every stage adds or tightens tests against `pmcc-desk-complete-spec.md` (Tests 1–12) as soon as the corresponding seam exists—never deferring all E2E validation to the final stage.
+- Use local file-backed SQLite by default and Drizzle migrations across local and hosted libSQL. Hosted deployments require authenticated single-owner access and explicit hosted configuration. Local use requires neither.
+- CSV is the only financial input. Prove initial import and recurring updates without typing, editing a spreadsheet, logging into a broker or connecting to live market services. Include raw Tastytrade transaction CSV and the neutral CSV path. Use synthetic fixtures for CI and real, private exports for format verification.
+- Add tests alongside each feature. Keep the product §7 test numbers stable and extend earlier tests as additional views become available. Every stage must pass `npm run check` (lint, types, unit and integration tests available so far). Run `npm run test:e2e` with the applicable Playwright cases from the first UI slice.
+- Keep broker exports, tokens, databases, logs containing positions and backup artifacts private. Never use personal CSVs in CI. Use sanitized equivalents for reproducible failures. Preview real exports locally in an isolated scratch database with broker writes disabled.
+- Record actual validation evidence, skipped checks and integration prerequisites per stage. A fixture test does not establish a broker entitlement or a working restore.
 
----
+## 2. Stages and exit checks
 
-## 2\. Stage-by-Stage Implementation Sequence (With Co-Evolving Acceptance Tests)
+### Stage 0 — Bootstrap and verify input contracts
 
-### Stage 0 — Repo Bootstrap & Local Persistence Seam
+Create the Next.js/TypeScript/Tailwind app, Drizzle client, migrations, environment example and test runners. Ignore `fixtures/private/`, `data/`, WAL sidecars, credentials and backups before adding private files. Provide optional synthetic seeds with two accounts, multiple baskets, active and archived records. Implement `npm run db:migrate`, `npm run dev` and `npm run check`. Verify repeated migration on an empty scratch database and a successful local page load.
 
-* **Objective:** Create a runnable Next.js \+ TypeScript \+ Tailwind repo with local SQLite migrations, concurrency hygiene, and a seeded `Core Sectors` portfolio.  
-* **Deliverables:**  
-  * Repo structure matching `pmcc-desk-tech-design.md`, plus `.env.example` (`DB_URL=file:./data/pmcc-desk.db`; optional `DATABASE_URL` / `TURSO_AUTH_TOKEN`).  
-  * Drizzle schema (`portfolios`, `campaigns`, `legs`, `fills`, `journal_entries`, `quote_cache`) \+ local SQLite client (`./data/pmcc-desk.db`, gitignored) with **WAL mode** and a **busy timeout** enabled.  
-  * Seed script for initial basket and sample archived/active fixtures (optional via `SEED_FIXTURES=1`).  
-* **Acceptance & Verification Slice:**  
-  * Smoke check: `npm run db:migrate` runs twice idempotently on a fresh temp DB; `npm run dev` serves HTTP 200 on `/`.  
-  * Real-CSV check: confirm `fixtures/private/` is gitignored.
+Start with the synthetic transaction, position and market CSVs in design §§6.1–6.2. Add fixtures for split fills, rolls, partial coverage, stock events and separate accounts. Obtain redacted, unmodified-format Tastytrade exports including overlapping history. Validate headers, timestamps, fee signs, identifiers and representative event types. Record the supported variants. Missing samples block claims of native compatibility only. Continue building the neutral import path independently.
 
-### Stage 1 — Pure Domain Math & CSV Parser (Unit-Test First)
+### Stage 1 — Pure ledger math, CSV and deterministic quotes
 
-* **Objective:** Lock down all deterministic calculations, UTC date normalization, broker quirks, and Tastytrade CSV parsing before wiring UI or HTTP routes.  
-* **Deliverables:**  
-  * `src/domain/csv/tastytradeParser.ts` & `dedupeHash.ts` (portfolio-scoped; include fill sequence/timestamp or normalized execution key so **partial fills / multi-fill orders** under one `Order #` are not collapsed; support `RECEIVE_DELIVER` / `EXPIRATION` rows).  
-  * `src/domain/analytics/activeBasis.ts` (sequential post-close basis, min strike, extrinsic paid %, theta/day, MA flags, and **contract-count scaling** when `openQty` decreases on partial LEAP closes).  
-  * `src/domain/analytics/annualizedReturn.ts` (leg linear ROC, `< 14d` short-hold flag using **UTC calendar-midnight day diffs** so DST never distorts hold length, campaign CAGR).  
-  * `src/domain/analytics/xirrSolver.ts` (Newton-Raphson \+ bisection fallback).  
-  * `src/domain/policies/harvestPolicy.ts` (optional reference helper).  
-* **Acceptance & Verification Slice:**  
-  * Unit tests covering CSV edge cases, split/partial fills, UTC DST day boundaries, portfolio-scoped dedupe hashes, sequential post-close basis, partial-close scaling, `< 14d` short-hold flags, and XIRR convergence/fallback.  
-  * Real-CSV check: `npx tsx scripts/preview-csv.ts fixtures/private/sample.csv` prints normalized fills, redacts sensitive account fields, and surfaces warnings without errors.
+Implement header detection, versioned Tastytrade and neutral CSV readers, saved mappings, ordered event mapping, identity candidates, group splitting, allocation, P&L, basis, returns, target calculations, screen ranking and trigger transition functions. Implement market snapshot CSV validation, historical closes and a simulated clock. Provide `npm run csv:preview -- tests/fixtures/trades.csv` with redacted summaries and reason codes.
 
-### Stage 2 — Campaign Matcher & Transactional Import Use Case
+**Verify tests 6, 8, 13, 14, 18 and 21 at the domain layer.** Encode product §6.5, a partial short close with fees, negative realized credits, expiry, zero denominators, price gaps, stale data, 13/14 calendar days across DST and XIRR failure modes. Test 65% as 0.65 and verify rounding respects tick direction.
 
-* **Objective:** Turn parsed CSV rows into staged matches (`NEW_CAMPAIGN`, `ATTACH`, `PICK_CAMPAIGN`, `SKIP_DUP`), handle assignments/expirations/manual adjustments, and commit them atomically to local SQLite.  
-* **Deliverables:**  
-  * `src/application/importUseCase.ts` (`stageCsvImport`, `commitStagedImport`, plus an auditable **Manual Fill / Adjustment** entry path with `source = "MANUAL"`).  
-  * Repository implementations for local SQLite (`PortfolioRepo`, `CampaignRepo`, `FillRepo`).  
-  * `POST /api/imports/stage` and `POST /api/imports/commit`.  
-* **Acceptance & Verification Slice:**  
-  * Integration tests mapped to **Spec Tests 9, 10, and 11 (backend/DB contract)**: new ticker (`XLK`) creation, partial-fill preservation, expiration/assignment handling, duplicate re-upload idempotency (`0` new rows), and multi-campaign `PICK_CAMPAIGN` disambiguation \+ rollback on error.  
-  * Real-CSV check: import a real 30–90 day Tastytrade CSV export into a scratch DB, re-import once, verify zero duplicates.
+### Stage 2 — Account-scoped persistence, import and reconciliation
 
-### Stage 3 — Active Campaigns Workbench (Core Daily Loop)
+Migrate accounts, baskets, linked campaigns, lots, groups, events, allocations, stock, opening balances, audit and review history. Implement file-only staging, audited commit and reconciliation for transactions, opening positions, observations and replacement files. Provide generated account and basket defaults. Reject direct financial writes and field overrides. Use real transactions. Verify same-account cross-basket deduplication and separate accounts with overlapping order IDs. Add a private local import and reconciliation script.
 
-* **Objective:** Deliver View 1 end-to-end against local SQLite: Daily Decision Queue, Decision Inspector, MA strip, optional Harvest Reference (off by default, hidden when no short leg), Contingency Trigger persistence, and Decision Log entries.  
-* **Deliverables:**  
-  * `GET /api/campaigns`, `PATCH /api/campaigns/[id]/trigger`, `POST /api/campaigns/[id]/journal`, `PATCH /api/campaigns/[id]/harvest`.  
-  * `ActiveWorkbenchView`, `DecisionQueue`, `DecisionInspector`, `CsvImportDrawer`.  
-* **Acceptance & Verification Slice:**  
-  * Playwright E2E slice for **Spec Tests 3, 4, 5, 6, 9, 10, and 11 (UI flow)** against local SQLite (reloaded across page refreshes).  
-  * Real-CSV check: import real CSVs containing a new ticker and a roll; verify basis, min strike, triggers, and journal notes survive reloads.
+**Verify tests 9–16 through the API and database.** Include indistinguishable collisions, reverse file order, same-batch dependencies, concurrent commits, a stale preview, mid-batch rollback, adjusted contracts and cross-format reconciliation. Verify linked assignment/exercise and stock records from exported CSV rows. A reimport must preserve balances, row counts and journal links.
 
-### Stage 4 — Multi-Portfolio Baskets & Consolidated Grouping
+**First milestone.** Import one campaign from opening through a short roll and partial exit. Compare quantities, fees, cash, basis and targets with expected results. Replay overlapping exports, then import the final exit and reconcile archived P&L. Verify no quote file is required for basis, cash or targets. Compare native and equivalent neutral inputs in separate clean databases.
 
-* **Objective:** Support multiple baskets/accounts and enforce collapsible portfolio grouping when `All Portfolios` is active.  
-* **Deliverables:**  
-  * `GET /api/portfolios`, `POST /api/portfolios`, `AddPortfolioModal`.  
-  * Portfolio-scoped `dedupeHash` and target basket selector in the CSV Import drawer.  
-  * Collapsible portfolio headers in `DecisionQueue` for `ALL` scope.  
-* **Acceptance & Verification Slice:**  
-  * Playwright E2E slice \+ integration tests for **Spec Tests 1, 2, and 12**: collapsible `ALL` portfolio grouping, cross-view basket scoping, new basket creation, and cross-basket `orderNo` isolation.  
-  * Real-CSV check: import two separate CSVs into two baskets and confirm roll-up vs. sleeve totals.
+### Stage 3 — Active workbench and user decisions
 
-### Stage 5 — Capital Allocation & Risk View
+Implement one CSV drawer for drag-and-drop, source detection, account defaults, exception-only review, immutable previews and confirmation. Add the scope switcher, basket creation and reassignment, grouped queue, group inspector and closed-short history. Add short GTC and diagonal target displays, coverage, wait/reassess, settings, contingency notes, structured triggers and journal. Include mobile and empty states.
 
-* **Objective:** Deliver View 2 (active-only exposure, concentration bars, theta, average extrinsic paid) with row click-through to the Decision Inspector.  
-* **Deliverables:**  
-  * `CapitalRiskView` wired to scoped ViewModels.  
-  * Portfolio column visibility gated on `portfolioScope === "ALL"`.  
-* **Acceptance & Verification Slice:**  
-  * Playwright E2E slice for **Spec Test 7** \+ math assertions: archived P\&L excluded, `Portfolio` column only in `ALL` scope, row click focuses campaign in Active Campaigns, shares sum to \~100%.  
-  * Real-CSV check: compare active capital & theta against your latest Tastytrade open positions.
+**Verify tests 1–6, 9–17 and 19 through the available UI.** Check action counts, focus, partial coverage, independent harvesting and waiting, early recovery, persisted changes across reloads and failed-save recovery. Import snapshot CSVs for marks, bid/ask, Greeks and candidate calls. Show target calculations even without quotes. Exercise local alert instructions and the first half of tests 25 and 27 from an empty database. Carry full cross-view scope and exit focus tests into Stages 4–5.
 
-### Stage 6 — Historical Performance View (Archived XIRR / CAGR)
+### Stage 4 — Capital and risk
 
-* **Objective:** Deliver View 3 with dollar-weighted archived rollups, ticker-grouped collapsible rows, `< 14d` short-hold badges on leg breakdowns, and the `XIRR` / `CAGR` toggle.  
-* **Deliverables:**  
-  * `HistoricalView` \+ archived leg/campaign analytics query.  
-  * Closed-campaign count KPI (no LEAP basis sum).  
-* **Acceptance & Verification Slice:**  
-  * Playwright E2E slice for **Spec Test 8** \+ reconciliation test: no LEAP basis sum KPI, `XIRR`/`CAGR` toggle updates headers/values, and hand-worked check on at least one closed multi-leg campaign (e.g., `XLE #1`).  
-  * Real-CSV check: verify archived closed campaigns roll up cleanly after a full exit.
+Implement active-only summaries, concentration, linked stock exposure, weighted basis, coverage, extrinsic paid, net theta and component breakdown. Show incomplete counts for missing inputs. Include scoped drill-down.
 
-### Stage 7 — Market Data Adapter & Quote Refresh (Offline-Safe)
+**Extend tests 2, 7 and 21.** Check positive capital shares total 100% before display rounding, uncovered theta remains negative for a negative-theta long, and remaining stock stays visible after a long exit. Exclude archived amounts.
 
-* **Objective:** Add `POST /api/quotes/refresh` behind `QuoteProvider` with a local JSON/CSV fixture adapter first, then an optional live provider.  
-* **Deliverables:**  
-  * `QuoteRepo` \+ `QuotesSyncUseCase`.  
-  * Graceful fallback when offline or rate-limited (never breaks CSV import or journal writes).  
-* **Acceptance & Verification Slice:**  
-  * Integration \+ E2E offline test: run quote refresh with network disabled and confirm cached marks, MA flags, triggers, and journal writes remain intact.  
-  * Real-CSV check: verify unrealized P\&L updates cleanly after refreshing marks on imported positions.
+### Stage 5 — History, strategy timeline and exports
 
-### Stage 8 — E2E Regression Gate, Backups & Optional Cloud Mirror
+Implement ticker groups, sector filtering, leg breakdown, XIRR/CAGR views, linked generation performance and historical settings. Finish focus behavior for closing imports. Add scoped CSV and native Excel (.xlsx) downloads to all three views using the same query layer.
 
-* **Objective:** Consolidate Spec Tests 1–12 into a single CI-ready Playwright suite, enforce fixture hygiene, add local SQLite dump/restore scripts, and optionally wire Google Sheets mirror \+ Turso/Vercel deployment configs.  
-* **Deliverables:**  
-  * Full Playwright suite (`tests/e2e/spec-1-to-12.spec.ts`) reusing stage-level fixtures (`tests/fixtures/` for synthetic data; `fixtures/private/` gitignored for real exports).  
-  * Local backup/restore script (`scripts/backup-sqlite.sh`) and optional GitHub Actions workflow.  
-  * Optional `GoogleSheetsMirrorPort` (disabled unless credentials are provided).  
-  * Environment-driven Turso/Vercel deployment notes (keeping local SQLite as default).  
-* **Acceptance & Verification Slice:**  
-  * Full local gate (`lint`, `typecheck`, `unit`, `integration`, `e2e`) plus a restore test from a snapshot into a fresh temp DB and a non-blocking Sheets mirror failure test.
+**Complete tests 2, 8, 14, 16 and 22.** Reconcile one closed multi-leg campaign, a linked active successor and an incomplete baseline. Parse both downloads with independent readers. Confirm masked account labels, filters, units, totals, missing values, Unicode and formula-safe text. Confirm no credentials, private notes or out-of-scope records.
 
----
+### Stage 6 — Standalone screening, reviews and portability
 
-## 3\. Future-Proofing for Background AI Agents & Auditable Tool Use
+Finish on-demand screening of candidates from imported option-chain CSVs, moving averages from supplied closes, provenance, stale states, local trigger evaluation, review-date catch-up and copyable alert conditions. Test the owner-reported checklist without sending an external request. Alert and order entry stay in the user's trading platform.
 
-To let background agents inspect live data/signals and smartly rank or propose next actions in the **Daily Decision Queue**—without silently mutating trades or breaking local-first determinism—bake these seams into the design early:
+**Complete tests 6, 17–21 and 25–26.** Start empty without provider tokens or external network access. Import transactions, balances in a separate migration case, and market snapshots. Screen candidates, review both targets, import roll and exit rows, reload and export. Repeat in a second account and verify isolated identities. Reopen after a gap to test overdue reminders. Verify neutral CSVs work without native readers.
 
-### 3.1 Proposal-First Queue (Never Silent Mutations)
+### Stage 7 — Validate the CSV-only workflow
 
-* **Separate Facts from Proposals:** Agents should write **proposals** (`agent_proposals`), not directly overwrite `campaigns.trigger_text`, `legs`, or `fills`.  
-* **Human-in-the-Loop Triage:** In the Decision Queue, an agent surfaces a ranked suggestion (e.g., *"Roll XLI Jan \$146C → Feb \$149C for est. credit"* with confidence, urgency, and evidence snapshot), and you **Accept**, **Dismiss**, or **Snooze** it. Accepting can optionally append a dated entry to `journal_entries` with agent attribution.
+**Complete test 27 and repeat tests 9–16 and 25–26.** Run an initial import and a subsequent overlapping update with untouched supported Tastytrade exports, then compare positions, fees and cash against statements. Verify a click-only workflow including first-run defaults, format recognition, reusable mappings, group choices and correction via replacement CSV. Require no file edits or typed values. Exercise a missing quote field, rejected financial payloads, supersession and cross-format replay. Check how many rows need review, why and how long the process takes.
 
-### 3.2 Narrow, Read-Only & Guardrailed Tool Surface
+Release native support only after verifying representative source files. Preserve the separate neutral path and add Schwab-specific recognition when verified exports are available. Track time spent exporting and reconciling to guide later automation decisions.
 
-* Expose **read tools** over the same `portfolioQueryUseCase` / repository ports (scoped by `portfolio_id` and returning `quote_cache` timestamps \+ signal freshness).  
-* Expose **write/propose tools** exclusively through `src/application/` use cases (never raw SQL):  
-  * `propose_queue_action` (creates/updates a pending triage proposal with rationale \+ signal hash)  
-  * `draft_trigger_update` (stages a trigger edit for approval)  
-  * `append_agent_journal_note` (explicitly tagged `actor_type = 'AGENT'`)  
-  * **Hard boundary:** No autonomous brokerage order placement, and no unreviewed `fills` mutation.
+### Stage 8 — Hosted release and recovery
 
-### 3.3 Auditability & Idempotency Schema Additions (Additive Only)
+Deploy the authenticated single-owner web service with hosted Turso. Select authentication and private backup storage. Run scheduled backups separately from market functions. Keep standalone SQLite and local restore tooling. Verify migrations on an isolated hosted instance. Ensure the hosted app also works without brokerage configuration.
 
-* **`agent_runs`:** `id`, `portfolio_id`, `agent_id`, `model_or_version`, `trigger_source` (`CRON | WEBHOOK | MANUAL`), `signal_snapshot_hash`, `started_at`, `finished_at`, `status`, `summary`.  
-* **`agent_proposals`:** `id`, `run_id`, `portfolio_id`, `campaign_id`, `proposal_type` (`ROLL_SHORT | SELL_SHORT | TRIGGER_ALERT | MONITOR`), `priority_score`, `rationale`, `evidence_json`, `status` (`PENDING | ACCEPTED | DISMISSED | SNOOZED | EXPIRED`), `dedupe_key`, `created_at`, `resolved_at`.  
-* **`audit_events` (actor-attributed):** `id`, `actor_type` (`USER | AGENT | SYSTEM`), `actor_id`, `action`, `entity_type`, `entity_id`, `before_json`, `after_json`, `created_at`.  
-* **Idempotency:** Dedupe proposals by `(portfolio_id, campaign_id, proposal_type, signal_snapshot_hash)` so repeated background runs do not spam the queue.
+**Complete tests 23–24 and rerun tests 1–27.** Include access and scope rejection, responsive navigation, private backup failure notification, isolated restore and the standalone regression. Require `npm run check`, `npm run test:e2e`, `npm run build` and `npm run test:restore`. Record the last successful snapshot, restore duration and balance reconciliation. Keep personal data and production secrets outside CI.
 
-### 3.4 Queue Ranking & Stale-Signal Safety
+## 3. Decisions to validate during implementation
 
-* **Deterministic \+ Learned Ranking:** Compute a base deterministic score in `src/domain/` (DTE pressure, `shortLeg === null`, distance to `minShortStrike`, MA breaks) and let agent proposals add bounded priority/rationale—never hide `NO_SHORT` or breached-strike positions.  
-* **Freshness Gates:** Attach `quotes_updated_at` and `signals_updated_at` to every proposal; automatically mark proposals `STALE` in the UI if underlying marks age past a threshold.
+| When | Proposed starting point | Evidence or decision needed |
+| --- | --- | --- |
+| Before schema freeze | Local account IDs, neutral events, explicit group allocations, exchange calendar and exact net cash | Hand-worked fixtures including same-order executions, settlement and exercise. |
+| Before the standalone trial | Gross short premium for the 50% GTC, conservative paired exit estimate, 65% harvest and 14-day review | Check manual ticket conventions, increments, spread warnings, recovery levels and observation freshness. |
+| Before hosting | Single-owner access, in-app reminders and nightly encrypted backups with 30 daily snapshots | Choose hosting, sign-in, storage and retention. |
+| Before any automation | Measure improvements against the CSV workflow | Establish owner value, required permissions, coverage, maintenance and cost for each candidate independently. |
 
-### 3.5 Where This Fits in the Progressive Plan
+## 4. Later options, subject to the trial
 
-* **Stages 0–6:** Keep `actorType` / `source` fields optional or defaulted to `USER` / `CSV` in schemas and use cases so no big refactor is needed later.  
-* **Stage 7 (Quotes & Signals):** Persist signal timestamps and `signal_snapshot_hash` alongside `quote_cache`.  
-* **Post-Stage 8 (Agentic Slice):** Add `agent_runs`, `agent_proposals`, and `audit_events` via a single additive migration, expose MCP/JSON tool adapters over `src/application/`, and render a collapsible **Agent Suggestions** badge/drawer inside the Decision Queue.
-
----
-
-## 4\. Recommended Feedback Loop During Real-CSV Testing
-
-* Keep a `fixtures/private/` (gitignored) folder for anonymized or personal Tastytrade exports.  
-* After each CSV import, inspect: (1) any `PICK_CAMPAIGN` rows, (2) post-close basis on multi-contract rolls, and (3) any `shortHoldFlag` legs before deciding whether to adjust matching heuristics.  
-* Treat UI/workflow tweaks as cheap iterations on top of the frozen `src/domain/` contracts; only touch DB migrations when persisted fields actually change.
+1. Add additional file readers or independent read-only market data where these save meaningful work. Keep CSV as the baseline and require a separate decision to enable non-file sources.
+2. Evaluate broker transaction reconciliation, continuous monitoring, or individually approved native alerts separately. Verify each broker's support with representative data before committing. No automatic alert synchronization by default.
+3. Consider order management only as a separate decision. Resolve overlapping short-only and diagonal GTC orders, partial fills and uncertain submission outcomes before designing any write path.
+4. For future AI suggestions, reuse scoped queries and the existing audit trail. Add `agent_runs` and `agent_proposals` with actor, model, source snapshot, rationale, evidence, freshness, priority and status. Deduplicate by campaign, proposal type and signal snapshot. Accept, dismiss or snooze proposals explicitly. Only approved changes enter the application use cases. Agents cannot hide risk signals, rewrite fills or place orders.

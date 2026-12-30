@@ -1,320 +1,155 @@
-# PMCC Desk — Technical Design Document
+# PMCC Desk — Technical design
 
-**Version:** 1.0  
-**Date:** December 30, 2026  
-**Companion Spec:** `pmcc-desk-complete-spec.md` (v1.1)  
-**Target Runtime:** Next.js (App Router, TypeScript) \+ Turso (libSQL / SQLite \+ Drizzle ORM) \+ Tailwind CSS
+**Version 1.3 · December 30, 2026**
+[Product specification v1.4](PMCC%20Desk%20Complete%20Specification.md) · [Implementation plan v1.3](PMCC%20Desk%20Progressive%20Implementation%20Plan.md)
 
----
+Product §§5–6 define behavior and calculations. This document defines persistence, concurrency, integration boundaries and the initial engineering defaults. Verify the data contracts in plan Stage 0 before freezing migrations.
 
-## 1\. Architectural Goals & Design Principles
-
-1. **Cohesive, Loosely Coupled Modules:** Every module owns one clear concern. Domain math and CSV parsing have zero React, Next.js, or database imports so they can be unit-tested in milliseconds.  
-2. **Strict Separation of Concerns:**  
-   * **Presentation / Views:** React components render view models and dispatch intents; they never run SQL, parse CSVs, or compute XIRR/basis.  
-   * **Application / Use-Case Layer:** Orchestrates staging, campaign matching, idempotent commits, quote refreshes, and journal/trigger mutations.  
-   * **Domain Models & Pure Engines:** Deterministic calculations (active basis, extrinsic payoff, theta, XIRR/CAGR, short-hold flags) and campaign state-machine rules.  
-   * **Data Access / Persistence Layer:** Drizzle/libSQL repositories, schema definitions, transactional writes, and optional mirrors (Google Sheets) / backups.  
-3. **Evolvability & Safe Change:**  
-   * Multi-portfolio isolation via `portfolio_id` and portfolio-scoped deduplication hashes.  
-   * Schema-validated API boundaries (Zod) and explicit DTO/ViewModel mappers so UI tweaks do not force DB migrations.  
-   * Optional features (Harvest Reference, live quote provider, Sheets mirror) sit behind clean interfaces/ports.
-
----
-
-## 2\. High-Level Visual Architecture
-
-### 2.1 System & Layer Diagram
+## 1. Runtime and responsibilities
 
 ```
-+-----------------------------------------------------------------------+
-|                     PRESENTATION LAYER (Next.js UI)                   |
-|  +-----------------+  +-----------------+  +-----------------------+  |
-|  | Active Workbench|  | Capital & Risk  |  | Historical / Archive  |  |
-|  | (Queue + Insp.) |  | (Exposure View) |  | (XIRR / CAGR Table)   |  |
-|  +--------+--------+  +--------+--------+  +-----------+-----------+  |
-|           |                    |                       |              |
-|  +--------v--------------------v-----------------------v-----------+  |
-|  | Drawers & Modals: CSV Staging Drawer | Add Portfolio Modal        |  |
-|  +------------------------------+------------------------------------+  |
-+---------------------------------|-------------------------------------+
-                                  | HTTP JSON / Server Actions (Zod DTOs)
-+---------------------------------v-------------------------------------+
-|                    APPLICATION / USE-CASE LAYER                       |
-|  +--------------------+  +--------------------+  +------------------+  |
-|  | ImportUseCase      |  | CampaignUseCase    |  | QuotesSyncUseCase|  |
-|  | (stage / commit)   |  | (trigger/journal)  |  | (cache refresh)  |  |
-|  +---------+----------+  +---------+----------+  +--------+---------+  |
-|            |                       |                      |           |
-|  +---------v-----------------------v----------------------v---------+  |
-|  | DOMAIN LAYER (Pure TypeScript — Zero DB / Zero React)            |  |
-|  |  • csv/tastytradeParser.ts    • analytics/activeBasis.ts         |  |
-|  |  • matching/campaignMatcher.ts • analytics/annualizedReturn.ts   |  |
-|  |  • analytics/xirrSolver.ts    • policies/harvestPolicy.ts        |  |
-|  +---------------------------------+--------------------------------+  |
-+------------------------------------|----------------------------------+
-                                     | Repository Interfaces (Ports)
-+------------------------------------v----------------------------------+
-|                 INFRASTRUCTURE / DATA ACCESS LAYER                    |
-|  +--------------------+  +--------------------+  +------------------+  |
-|  | Drizzle Repos      |  | MarketDataPort     |  | SheetsMirrorPort |  |
-|  | (Turso / libSQL)   |  | (Quotes + SMAs)    |  | (Optional Sync)  |  |
-|  +--------------------+  +--------------------+  +------------------+  |
-+-----------------------------------------------------------------------+
+Browser → Next.js App Router → authenticated route handlers → application use cases
+                                                              ↓
+Transaction and balance CSVs → format readers → normalized events → ledger replay
+Market and chain CSVs → snapshot store → valuations, screens and local signals
+Scope and filters → Drizzle repositories → local SQLite or hosted Turso
+Report selector → scoped query → CSV / XLSX download
+Scheduled backup → private snapshot → isolated restore verification
 ```
 
-### 2.2 CSV Ingestion & Commit Flow
+Use TypeScript throughout. Keep Next.js and Tailwind in the web process. Local standalone operation uses a loopback-only server, SQLite and a local owner identity. No brokerage account number, provider credentials, network quotes, hosted database or background market worker is required. Permit the same CSV paths on hosted deployments with authenticated owner access. Real user inputs and test fixtures remain separate.
 
-```
-Tastytrade CSV (.csv / paste)
-       │
-       ▼
-[1. Pure Parser] ──► Normalized RawFill[] (validated with Zod)
-       │
-       ▼
-[2. Dedupe Check] ─► Query existing dedupeHash in portfolio_id
-       │
-       ├── Match found ──► Mark SKIP_DUP (read-only in UI)
-       │
-       └── New fill ────► [3. Campaign Matcher]
-                                │
-                                ├── BTO LEAP + unseen ticker ──► NEW_CAMPAIGN
-                                ├── 1 open campaign match  ──► ATTACH (default)
-                                └── N open campaigns match ──► PICK_CAMPAIGN (user disambiguates)
-                                │
-                                ▼ (User reviews & clicks Commit)
-                        [4. Transactional Commit]
-                          • Insert fills (unique index guard)
-                          • Upsert campaigns & legs
-                          • Recompute cached snapshots / return focusId
-```
+| Path | Responsibility |
+| --- | --- |
+| `src/domain/events`, `matching`, `ledger` | Validate canonical events, reconcile execution identities, build matches and replay allocations and basis snapshots. |
+| `src/domain/analytics`, `policies` | Compute valuation, annual returns, screening, waiting, harvest, alerts and signal transitions. Inject time, settings and immutable quotes. No React, SQL, external I/O or implicit clock. |
+| `src/application` | Stage and commit imports, reconcile balances, manage campaigns and alerts, evaluate triggers, build scoped view models and reports. Define typed ports here. |
+| `src/infrastructure/db`, `imports`, `exports` | Drizzle and libSQL, Tastytrade and neutral CSV readers, header mappings, observation parser, CSV and Excel writers. |
+| `src/app`, `src/ui` | Authenticated routes, Zod validation, scope strip, responsive views, drawers and forms. Render server calculations. |
+| `scripts`, `tests` | Migrate, seed, preview, back up, restore, synthetic fixtures and verification. |
 
----
+## 2. Storage contract
 
-## 3\. Repository Layout & Module Boundaries
+Use Drizzle migrations with the same libSQL dialect locally and remotely. `DB_URL` defaults to `file:./data/pmcc-desk.db` in standalone mode. Require explicit hosted URL and server-only `TURSO_AUTH_TOKEN` in hosted mode. Enable foreign keys on each connection and configure local WAL and busy timeout. Use short write transactions and version checks. Never hold a transaction open across broker calls.
 
-```
-src/
-├── domain/                          # Pure TS — 100% unit-testable
-│   ├── types.ts                     # Core entities, DTOs, status enums
-│   ├── csv/
-│   │   ├── tastytradeParser.ts      # RFC-aware CSV parser & normalizer
-│   │   └── dedupeHash.ts            # Deterministic portfolio-scoped hash
-│   ├── matching/
-│   │   └── campaignMatcher.ts       # Staging suggestions & roll pairing
-│   ├── analytics/
-│   │   ├── activeBasis.ts           # Sequential adj basis, min strike, ext %, theta
-│   │   ├── annualizedReturn.ts      # Leg linear ROC, short-hold flag, campaign CAGR
-│   │   └── xirrSolver.ts            # Newton-Raphson + bisection XIRR engine
-│   └── policies/
-│       └── harvestPolicy.ts         # Optional harvest reference (off by default)
-├── application/                     # Orchestration & transaction boundaries
-│   ├── ports.ts                     # Repository, QuoteProvider, Mirror interfaces
-│   ├── importUseCase.ts             # stageCsvImport(), commitStagedImport()
-│   ├── campaignUseCase.ts           # updateTrigger(), addJournalEntry(), createPortfolio()
-│   ├── portfolioQueryUseCase.ts     # Scoped ViewModels for Active, Allocation, Archived
-│   └── quotesSyncUseCase.ts         # Refresh quote_cache & MA flags
-├── infrastructure/                  # External I/O & persistence
-│   ├── db/
-│   │   ├── schema.ts                # Drizzle SQLite/libSQL tables & indexes
-│   │   ├── client.ts                # Turso client factory
-│   │   └── repos/                   # PortfolioRepo, CampaignRepo, FillRepo, QuoteRepo
-│   ├── market/
-│   │   └── quoteProvider.ts         # Live marks + SMA20/50/200 adapter
-│   └── mirror/
-│       └── googleSheetsMirror.ts    # Optional read-only Sheets export
-├── app/                             # Next.js App Router (thin HTTP/RSC shell)
-│   ├── api/
-│   │   ├── portfolios/route.ts
-│   │   ├── campaigns/route.ts
-│   │   ├── campaigns/[id]/trigger/route.ts
-│   │   ├── campaigns/[id]/journal/route.ts
-│   │   ├── imports/stage/route.ts
-│   │   ├── imports/commit/route.ts
-│   │   └── quotes/refresh/route.ts
-│   └── page.tsx                     # Loads initial scope & passes ViewModels
-└── ui/                              # React presentation (no SQL, no math engines)
-    ├── shell/AppShell.tsx           # Header, portfolio switcher, nav, scope strip
-    ├── views/
-    │   ├── ActiveWorkbenchView.tsx
-    │   ├── CapitalRiskView.tsx
-    │   └── HistoricalView.tsx
-    ├── components/
-    │   ├── DecisionQueue.tsx        # Grouped when scope === ALL, flat otherwise
-    │   ├── DecisionInspector.tsx
-    │   ├── MovingAverageStrip.tsx
-    │   └── HarvestReferenceStrip.tsx
-    └── drawers/
-        ├── CsvImportDrawer.tsx
-        └── AddPortfolioModal.tsx
-```
+### 2.1 Types and keys
 
----
+Use opaque text IDs, UTC instants with original offset retained at import, ISO exchange dates, positive integer quantities and explicit sides. Default date interpretation to America/New_York when the source contract establishes exchange time. Quarantine ambiguous dates. Day arithmetic uses UTC midnight of the exchange date. Store USD as scaled integers (proposed millionths), compute using decimal arithmetic and send exact decimal values as strings. Persist fractional targets in basis points, e.g. 6500 → 0.65. Split monetary remainders deterministically across stable allocation IDs. Preserve exact totals. Reject overflow or unsupported precision at validation.
 
-## 4\. Data Models & Turso / Drizzle Schema
+All ledger descendants carry account identity. Enforce parent-child consistency using composite foreign keys such as `(account_id, campaign_id)` referencing a unique pair. Restrict destructive deletes. Account identity never depends on a mutable label. Store only masked identifiers for display. Apply visibility through the campaign's current basket when querying allocations.
 
-### 4.1 Relational Tables (`src/infrastructure/db/schema.ts`)
+### 2.2 Relational model
 
-```ts
-import { sqliteTable, text, integer, real, uniqueIndex, index } from "drizzle-orm/sqlite-core";
+Columns below describe required data, including keys that must survive migrations. Add creation/update instants and revision counters where applicable.
 
-export const portfolios = sqliteTable("portfolios", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  accountTag: text("account_tag").notNull().default("Tastytrade CSV Basket"),
-  notes: text("notes").notNull().default(""),
-  createdAt: text("created_at").notNull(),
-});
+| Tables | Data and invariants |
+| --- | --- |
+| `broker_accounts`, `portfolios` | Immutable local account ID, owner and nickname. Optional brokerage label and masked reference. No provider identifier is required. Basket references one account. Unique account and basket name pair. |
+| `strategies`, `campaigns` | Strategy belongs to account and ticker. Campaign stores basket, strategy, optional predecessor, long instrument, label, sector, open/close instants, OPEN/CLOSED, history completeness, contingency text and policy overrides. Require same strategy on predecessor, no cycles. |
+| `instruments` | Kind, underlying, right, strike, expiry, currency, multiplier and optional tick metadata. Key options by economic terms and deliverable, stocks by market and symbol. Store source symbols separately in `instrument_aliases` keyed by format and symbol. |
+| `imports`, `staged_rows` | Target account for ledger files, input kind, source format, file digest, header signature, mapping version, parse version, stage revision, normalized row payload, provenance, disposition, decisions, resolution, expiry and commit receipt. Protect staged records and expire unused payloads. |
+| `import_profiles` | Format, header signature, parser version, source-to-field mapping and last confirmed target. Allow selections from known columns and supported parsing conventions only. Never store invented values as defaults. |
+| `ledger_events` | Immutable account event with execution key, optional order and broker IDs, source, import row, timestamp, trade date, sequence, action, instrument, quantity, gross price, fees, signed net cash, linked settlement or correction. Unique `(account_id, execution_key)`. Order numbers may repeat or be absent. |
+| `opening_balances`, `balance_groups` | As-of instant, reason, version, active/superseded, lots, remaining debit, open short credit, prior realized components and completeness. A baseline is distinct from dated executions. |
+| `purchase_lots`, `contract_groups` | Lot references original purchase or balance, entry spot/time/source/estimate and cost. Group references lot, parent group, campaign, quantity, uncovered since, wait start and review date. Preserve closed and split groups for history. |
+| `legs`, `allocations` | Option or related stock leg, campaign, instrument, side, times and quantities. Allocate each event to legs and groups with quantity, net cash and fee shares. Require allocations to reconcile to event totals. Stock may be campaign-level. Record explicit roll and settlement links. |
+| `basis_history`, `target_snapshots` | Event, group, sequence, remaining quantity, cumulative realized short dollars, basis, effective rule version, fraction and exit inputs. Rebuild projections without altering original decisions. |
+| `review_items`, `audit_events` | Entity, issue/reason, status, actor, time, before/after or referenced revisions and resolution. Record file decisions and allocation changes from the first import. Preserve historical revisions on reconstruction. |
+| `settings`, `journal_entries`, `triggers` | Versioned global, ticker and campaign policies. Journal includes author, occurred and recorded times. Rule includes subject, metric, comparator, value, expiry, state, last evaluation and snooze. |
+| `quotes`, `daily_closes` | Instrument, snapshot ID, source, market timestamp, receive time, source mode, bid, ask, last, optional mark, spot, IV, volume, OI, normalized delta/theta, session. Nullable inputs. Daily closes keyed by ticker, trading date and source. |
+| `signals`, `alert_notes` | Local subject, rule/version, observation IDs, state, evaluation time, acknowledgement, exact alert instructions, owner-reported external status and review flag. No remote IDs or broker tokens required. |
 
-export const campaigns = sqliteTable(
-  "campaigns",
-  {
-    id: text("id").primaryKey(),
-    portfolioId: text("portfolio_id").notNull().references(() => portfolios.id, { onDelete: "cascade" }),
-    underlying: text("underlying").notNull(),
-    sector: text("sector").notNull().default("Imported ETF"),
-    status: text("status").notNull().default("OPEN"), // OPEN | CLOSED
-    leapStrike: real("leap_strike").notNull(),
-    leapExpiry: text("leap_expiry").notNull(),
-    entrySpot: real("entry_spot").notNull().default(0),
-    entryLeapExtrinsicPerShare: real("entry_leap_extrinsic_per_share").notNull().default(0),
-    harvestEnabled: integer("harvest_enabled", { mode: "boolean" }).notNull().default(false),
-    harvestTargetPct: real("harvest_target_pct").notNull().default(50),
-    triggerText: text("trigger_text").notNull().default(""),
-    openedAt: text("opened_at").notNull(),
-    closedAt: text("closed_at"),
-  },
-  (t) => [index("idx_campaigns_portfolio_status").on(t.portfolioId, t.status)]
-);
+Index campaign scope/status, canonical instrument, ordered account events, open groups, leg allocations, journal time, pending reviews and next trigger evaluation. Quote and aggregate fields must distinguish missing, stale and true zero.
 
-export const legs = sqliteTable(
-  "legs",
-  {
-    id: text("id").primaryKey(),
-    campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
-    side: text("side").notNull(), // LONG_LEAP | SHORT_CALL
-    occSymbol: text("occ_symbol").notNull(),
-    strike: real("strike").notNull(),
-    expiry: text("expiry").notNull(),
-    openedQty: integer("opened_qty").notNull(),
-    openQty: integer("open_qty").notNull(),
-    entryPrice: real("entry_price").notNull(),
-    openedAt: text("opened_at").notNull(),
-    closedAt: text("closed_at"),
-  },
-  (t) => [index("idx_legs_campaign").on(t.campaignId)]
-);
+## 3. Import and replay
 
-export const fills = sqliteTable(
-  "fills",
-  {
-    id: text("id").primaryKey(),
-    portfolioId: text("portfolio_id").notNull().references(() => portfolios.id, { onDelete: "cascade" }),
-    campaignId: text("campaign_id").references(() => campaigns.id, { onDelete: "set null" }),
-    legId: text("leg_id").references(() => legs.id, { onDelete: "set null" }),
-    orderNo: text("order_no").notNull(),
-    occSymbol: text("occ_symbol").notNull(),
-    underlying: text("underlying").notNull(),
-    action: text("action").notNull(), // BUY_TO_OPEN | SELL_TO_OPEN | BUY_TO_CLOSE | SELL_TO_CLOSE
-    strike: real("strike").notNull(),
-    expiry: text("expiry").notNull(),
-    qty: integer("qty").notNull(),
-    price: real("price").notNull(),
-    cashTotal: real("cash_total").notNull(), // Signed net of fees
-    fillDate: text("fill_date").notNull(),
-    dedupeHash: text("dedupe_hash").notNull(),
-    source: text("source").notNull().default("CSV"), // CSV | MANUAL
-  },
-  (t) => [
-    uniqueIndex("uq_fills_portfolio_dedupe").on(t.portfolioId, t.dedupeHash),
-    index("idx_fills_campaign_date").on(t.campaignId, t.fillDate),
-  ]
-);
+1. **Normalize CSV.** Accept file uploads only. Classify each file as events, balances or observations. Validate file size, encoding, delimiter, header, quoting and row shape before matching. Prefer known format readers. Allow compatible unknown layouts through a reviewed header mapping. Require explicit selection on ambiguity. Return actionable file, row and field diagnostics. Parsers produce canonical events, groups or observations with source references. Normalize combined settlement rows only when the CSV unambiguously establishes the terms. Preserve unrelated items separately.
+2. **Identify.** Prefer stable account and source-scoped execution IDs. Otherwise derive an identity from normalized timestamp, order if supplied, instrument, action, quantity, price, cash, fees and stable sequence where present. Compare multiplicity across exports, including between formats. Neither file order nor an order number alone identifies a fill. Hold ambiguous repeats and same-ID changes for review. A repeat observation at the same instrument, source and instant is a no-op if identical. Conflicts require reviewed supersession. Replays must not duplicate trigger firings.
+3. **Match.** Replay in execution order with deterministic dependencies for same-instant opens, closes, replacements and settlements. Use exact series, open quantity and group identity. Default identical long purchases to merge with a new lot. A unique eligible group can be selected automatically. For ambiguous allocations require an explicit split or picker. Distinguish successor rolls from unrelated new campaigns. Unresolved items remain visible and block dependent events.
+4. **Commit.** Use server-stored stage data, selected mappings and an idempotency key. Revalidate scope, quantities and revision inside one transaction. Reject changed matches with a conflict and fresh preview. Duplicate events never create campaigns or mutate positions. Commit eligible choices together with review records, projections, audit and receipt. Roll back on failure. A repeated request ID returns its receipt. A new staging of the same file reports zero new events.
+5. **Reconcile.** Append corrections from a reviewed replacement CSV and link old and new rows. Never accept typed financial amendments. Allow metadata and allocation changes only within the original totals. Replay affected history after review, comparing before/after quantities, costs, settlements and P&L. Supersede an opening balance only when a full reconstruction reconciles or the owner explicitly resolves discrepancies. Preserve journal ownership, group lineage and historic settings. Flag affected local alert instructions for review. Never infer a position transfer from a second account or a matching ticker.
 
-export const journalEntries = sqliteTable(
-  "journal_entries",
-  {
-    id: text("id").primaryKey(),
-    campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
-    entryDate: text("entry_date").notNull(),
-    text: text("text").notNull(),
-    createdAt: text("created_at").notNull(),
-  },
-  (t) => [index("idx_journal_campaign_created").on(t.campaignId, t.createdAt)]
-);
+On a partial close, split the matched group before posting the event. Apportion prior basis inputs and opening cash exactly once. Apply the closing cash only to the retired portion. For a short-only close, the affected long contracts become available again. Split children inherit prior gains pro rata. Never divide all past gains by today's remaining quantity. A matched assignment of one call produces −100 shares at strike and one exercise produces +100. Account for fees and offsetting transactions once. Verify against real fixtures before enabling automatic settlement matching.
 
-export const quoteCache = sqliteTable("quote_cache", {
-  occSymbol: text("occ_symbol").primaryKey(),
-  underlying: text("underlying").notNull(),
-  mark: real("mark").notNull(),
-  delta: real("delta").notNull().default(0),
-  theta: real("theta").notNull().default(0), // Positive $/share decay for short calls
-  underlyingPrice: real("underlying_price").notNull().default(0),
-  sma20: real("sma_20").notNull().default(0),
-  sma50: real("sma_50").notNull().default(0),
-  sma200: real("sma_200").notNull().default(0),
-  updatedAt: text("updated_at").notNull(),
-});
+## 4. Calculation and query interfaces
+
+- `replay(events, allocations, baseline, policyVersions)` returns lots, groups, open legs, stock, history and reconciliation items. New and existing imports use the same replay path.
+- `valueCampaign(state, observations, asOf)` returns group metrics, realized and marked components, net theta, completeness, quote ages, limits and usable ticks. Use valid bid/ask midpoints for open P&L, falling back to an explicitly dated imported mark for indicative valuation only. Price harvest signals using executable-side estimates per product §6.3.
+- `rankCalls(group, chain, settings, asOf)` returns eligible, excluded and incomplete lists with reasons and tie-break values. `evaluateRules(previous, metrics, date, policy)` emits transitions and next evaluation.
+- `summarize(scope, view, filters, metric, asOf)` powers UI and exports from one consistent snapshot. Include account/basket IDs and labels, strategy and campaign IDs, groups and closed history, coverage, review dates, trigger state, scope counts, missing-data counts and valuation timestamp.
+- `solveXirr(flows)` aggregates same-date net flows. Require at least two dates and both signs. Use Newton from 0.15 for at most 100 iterations, relative residual tolerance 1e−7 and bounds [−0.99, 10]. Check for sign-change brackets and use bisection on a valid bracket if Newton fails. Report a reason and null for a degenerate, ambiguous, out-of-range or nonconvergent result. Never hide excluded campaigns.
+
+## 5. HTTP contracts
+
+All routes below use `/api`. Resolve the local or authenticated hosted owner and authorize every selected resource. Use a single scope of ALL, account or basket for reads. Only concrete IDs for writes. Return `{ok:true,data}` or `{ok:false,error:{code,message,issues}}` except successful binary/text downloads. Use 400 for validation, 401/403 for access failures, 409 for stale decisions, 429 for throttling and 503 for unavailable dependencies.
+
+| Method and path | Inputs → response |
+| --- | --- |
+| GET/POST `/accounts`, `/portfolios` | Scoped list or create by parent with optional generated name → IDs and counts |
+| GET `/campaigns` | Scope, view, filter, metric, selection → scoped summary, rows, selection and as-of time |
+| POST `/imports/stage` | Multipart CSV files, optional target IDs and mapping profile → stage ID, revision, normalized previews, candidates, warnings and totals |
+| POST `/imports/commit` | Stage ID, revision, match selections and request ID → applied/skipped/review counts, new and updated IDs, focus view and ID |
+| POST `/reviews/{id}/resolve` | Staged CSV row IDs, resolution code, approved allocation choice and revision → reconciliation preview or confirmed audited result |
+| PATCH `/campaigns/{id}` | Revision plus metadata, basket, contingency text or harvest override → updated projection |
+| POST `/campaigns/{id}/journal`, `/groups/{id}/wait` | Note or review decision and date → entry and next state |
+| GET/PATCH `/settings` | Scope and validated overrides → effective settings and version |
+| POST `/campaigns/{id}/triggers`, PATCH `/triggers/{id}` | Rule or lifecycle command → state and next evaluation |
+| POST `/groups/{id}/screen` | Snapshot ID, group and explicit overrides → ranked supplied candidates and exclusions |
+| GET/POST `/alert-notes`, PATCH `/alert-notes/{id}` | Exact local instructions and owner-reported status → updated checklist. No provider calls. |
+| GET `/exports` | Scope, view, filters, metric and csv/xlsx → authenticated attachment |
+
+## 6. CSV contracts and adapter boundaries
+
+### 6.1 Contracts
+
+All economic inputs pass through the same CSV stage and commit boundary. Parse files on the server. Persist a source reference for every fact, including filename or masked label, file digest, row, format and mapping version. Each derived event references its source rows. Commit accepts only reviewed IDs and enumerated choices. Reject arbitrary event JSON, numeric field overrides or detached balance, quote and execution writes. The UI may propose a default account and basket, and must confirm ownership before commit. Quotes are keyed by instrument and observation time and can serve multiple accounts.
+
+Support the following **neutral** headers and synthetic rows. These describe the normalized CSV formats. A native reader maps unmodified broker files without requiring these exact headers. Empty optional fields remain unknown. Parse decimal USD and exchange dates with explicit source timezone conventions.
+
+```csv
+event_id,occurred_at,action,underlying,kind,right,strike,expiry,multiplier,quantity,price,fees,net_cash,order_ref,related_event_id,entry_spot
+F1,2026-12-01T10:00:00-05:00,BUY_TO_OPEN,XLI,OPTION,CALL,135,2027-06-17,100,3,11,0,-3300,,,143
+F2,2026-12-02T10:00:00-05:00,SELL_TO_OPEN,XLI,OPTION,CALL,150,2027-01-15,100,3,2,0,600,,,
 ```
 
-### 4.2 Domain ViewModels (UI Contracts)
+Use stable event IDs and related IDs for settlement or roll rows when supplied. If absent, use §3 without prompting for IDs. Actions include BUY_TO_OPEN, SELL_TO_OPEN, BUY_TO_CLOSE, SELL_TO_CLOSE, EXPIRE, ASSIGN, EXERCISE, STOCK_BUY and STOCK_SELL. Use CALL for the option right. Stock rows omit option terms. Require positive quantity, nonnegative fee magnitude and signed cash, reconciling the price calculation. Represent assignment/exercise as retirement plus linked stock movement. A reader may derive the linked stock movement from a complete combined CSV record. Check for separately reported stock rows first. A single commit applies both or neither.
 
-* `ActiveCampaignViewModel`: `{ id, portfolioId, portfolioName, ticker, sector, contracts, status, tag, leap, shortLeg, spot, basis, harvest, trigger, journal }`  
-* `AllocationSummaryViewModel`: `{ scopeLabel, totalCapital, totalOpenPnl, totalTheta, avgExtPaid, rows[] }`  
-* `HistoricalSummaryViewModel`: `{ archivedPnl, closedCount, portfolioXirr, portfolioCagr, groupsByTicker[] }`
+```csv
+observed_at,underlying,kind,right,strike,expiry,multiplier,bid,ask,mark,spot,delta,theta,volume,open_interest,close
+2026-12-03T11:00:00-05:00,XLI,OPTION,CALL,135,2027-06-17,100,12,12.10,,144,0.80,-0.04,,,
+2026-12-03T11:00:00-05:00,XLI,OPTION,CALL,150,2027-01-15,100,1.05,1.15,,144,0.30,-0.15,,,
+```
 
----
+For these synthetic rows, in a fresh account with all three contracts paired, opening cash is −$2,700. Midpoints of $12.05 and $1.10 yield +$585 marked P&L and +$33 daily net theta. At 65%, the harvest credit is $12.90. The observed $10.85 spread falls short of that target. No quote lookup is necessary.
 
-## 5\. API Contracts (REST / Route Handlers)
+Observation kinds OPTION, STOCK and DAILY_CLOSE cover held positions, candidate options and historical inputs. Validate timestamp, option identity and units. Reject crossed quotes and invalid values. Show missing fields as unavailable. One mark can value a leg but cannot stand in for bid, ask or delta. Use one snapshot for paired exits, with compatible observation times. Reject silent overwrites by older observations. Preserve original rows and record supersession links to imported corrections.
 
-All endpoints validate inputs with Zod, return `{ ok: true, data }` or `{ ok: false, error: { code, message } }`, and enforce `portfolio_id` scoping.
+Evaluate date reminders on app open/resume and day rollover. Recompute price rules on observation commit and show the as-of time. Persist one firing per false-to-true transition and do not treat a missing observation as a reset. Default to snapshot-only evaluation, with prior-session data restricted to history and no claim that any observation is streaming. Recheck freshness before displaying a current result. Preserve explicit historical screen results with their timestamps.
 
-| Method & Path | Purpose | Request Body / Query | Response (`data`) |
-| :---- | :---- | :---- | :---- |
-| `GET /api/portfolios` | List baskets & counts | — | `{ portfolios: PortfolioDto[] }` |
-| `POST /api/portfolios` | Create basket | `{ name, accountTag?, notes? }` | `{ portfolio: PortfolioDto }` (`201`) |
-| `GET /api/campaigns` | Fetch scoped ViewModels | `?portfolioId=ALL|PF-...&view=active|allocation|archived&metric=XIRR|CAGR` | `{ active[], allocation, archived }` |
-| `PATCH /api/campaigns/[id]/trigger` | Update contingency trigger | `{ triggerText: string }` | `{ id, triggerText }` |
-| `POST /api/campaigns/[id]/journal` | Append decision note | `{ text: string, entryDate?: string }` | `{ entry: JournalEntryDto }` (`201`) |
-| `PATCH /api/campaigns/[id]/harvest` | Toggle optional harvest ref | `{ enabled: boolean, targetPct?: number }` | `{ id, harvestEnabled, harvestTargetPct }` |
-| `POST /api/imports/stage` | Parse & match CSV (no DB write) | `{ portfolioId, csvText }` | `{ rows: StagedRowDto[], summary }` |
-| `POST /api/imports/commit` | Commit staged rows in 1 tx | `{ portfolioId, rows: CommitRowDto[] }` | `{ committedCount, createdIds, updatedIds, focusCampaignId }` |
-| `POST /api/quotes/refresh` | Refresh `quote_cache` for open legs | `{ portfolioId?: string }` | `{ updatedSymbols, updatedAt }` |
+### 6.2 Opening balances and amendments
 
-### 5.1 Error & Idempotency Semantics
+Prefer complete transaction history. For migration only, accept an as-of position CSV with one record per homogeneous group. Covered and uncovered portions use separate rows. The following synthetic snapshot represents the two trade rows above as an alternative baseline. Never count it alongside those trades.
 
-* **Duplicate Fills:** `POST /api/imports/commit` uses `ON CONFLICT(portfolio_id, dedupe_hash) DO NOTHING` inside a transaction so concurrent or repeated uploads never corrupt balances.  
-* **Ambiguous Campaign Matches:** `POST /api/imports/stage` returns `matchMode: "PICK_CAMPAIGN"` with `candidateCampaignIds` whenever `portfolioId + underlying` has $>1$ open campaign.  
-* **Invalid Payloads:** Return `400 VALIDATION_ERROR` with field-level issues.
+```csv
+as_of,group_ref,underlying,long_strike,long_expiry,quantity,multiplier,long_debit_total,prior_short_pnl,short_strike,short_expiry,short_credit_total,entry_spot
+2026-12-02T16:00:00-05:00,G1,XLI,135,2027-06-17,3,100,3300,0,150,2027-01-15,600,143
+```
 
----
+Debit and credit totals are positive magnitudes net of fees. Prior realized short P&L is signed. Missing cost or premium history stays unknown and suppresses dependent calculations. Store original supporting data when present. Suppress dated returns until the history is adequate. Prefer full trade reconstruction for missing stock history. Require explicit reconciliation when a file overlaps a baseline. Correct an erroneous fact by importing a corrected CSV and confirming its row linkage. Omission from a later export never deletes an earlier execution.
 
-## 6\. Key Module Contracts & Extension Points
+### 6.3 Extension boundary
 
-### 6.1 Pure Analytics Engine (`src/domain/analytics/`)
+- The standalone release includes neutral CSV and native Tastytrade transaction CSV readers. A `TradeFileReader` accepts file content and returns canonical events, source references and diagnostics. Isolate broker parsing in the file reader. A future Schwab reader must pass the same fixture suite before advertising native file support. The provider label never selects business rules.
+- If demand justifies it, consider a read-only `MarketDataSource` only after revisiting the CSV-only requirement. A single source can serve holdings across different brokerages. Keep auth, symbology, entitlements, refresh and streaming in its adapter. Never require a broker-specific SDK, token or worker at startup.
+- Evaluate transaction synchronization, native alerts and execution as separate future decisions. No remote alert routes, broker credentials, order submission or background market subscriptions in the standalone release. Do not translate saved notes into external actions when enabling an adapter later.
+- Authorize every request, check origin and request integrity for writes and keep secrets out of client assets, logs and reports. Explicitly separate local loopback and hosted modes. Require server-side sign-in with a single-owner allowlist for hosting. Fail closed on missing hosted authentication.
 
-* `computeSequentialBasis(leapEntryPrice, closedShortFills, leapOpenQty)`: returns `{ currentBasis, minShortStrike, history[] }` where each closed short leg records its post-close basis snapshot.  
-* `computeActiveCampaignMetrics(campaign, legs, fills, quotes)`: returns capital, unrealized P\&L, net P\&L, extrinsic paid %, theta/day, and MA flags.  
-* `computeArchivedAnalytics(campaigns, fills, metricMode)`: returns per-leg linear annualized ROC \+ `shortHoldFlag` (`days < 14`), campaign ROC/CAGR/XIRR, and dollar-weighted portfolio XIRR/CAGR.  
-* `solveXirr(cashFlows)`: Newton-Raphson with bisection fallback; returns `number | null`.
+## 7. Exports and operational recovery
 
-### 6.2 Optional Ports (Infrastructure)
+Generate reports server-side with a read-consistent timestamp and matching filter predicate. CSV uses UTF-8, quoted cells as needed, ISO dates and explicit percent units. Emit spreadsheet text as literal strings, neutralizing formula prefixes including after leading whitespace in CSV. Preserve negative numbers as numbers. XLSX uses typed values and percent formatting, a report tab, metadata and relevant detail tabs. Use no macros or external references. Set private no-store headers. Round-trip both formats and verify scope, totals, punctuation, Unicode, dates and malicious-looking text.
 
-* `QuoteProvider` interface (`fetchOptionAndTrendQuotes(occSymbols, underlyings)`): swap between simulated fixtures, delayed broker feeds, or cached snapshots without touching `QuotesSyncUseCase`.  
-* `SheetsMirrorPort` interface (`pushSnapshot(snapshot)`): fire-and-forget or manual export after commit; failures surface as a non-blocking warning toast and never roll back SQLite commits.
+Schedule private, encrypted snapshots of the actual hosted database. Proposed default is nightly with 30 daily copies, pending storage selection. Use a consistent SQLite online backup for local WAL files and a supported consistent snapshot mechanism for hosted Turso. Monitor failures, test restore in isolation and verify migrations, integrity, counts, financial totals and local rules before resuming. A report export cannot restore the ledger.
 
----
+## 8. Verification
 
-## 7\. Testing Strategy & Seams
-
-1. **Domain Unit Tests (Vitest / Jest — no DB, no DOM):**  
-   * CSV parser handles quoted fields, commas, missing optional columns, and multi-contract rolls.  
-   * Dedupe hash isolates identical `orderNo` across *different* `portfolioId` baskets while skipping duplicates *within* the same basket.  
-   * Sequential basis & `minShortStrike` match hand-worked multi-roll fixtures.  
-   * XIRR solver converges on standard dated cash flows, handles sign flips, and returns `null` on degenerate inputs.  
-   * `shortHoldFlag` triggers strictly for `days < 14`.  
-2. **Application Integration Tests (In-Memory SQLite / libSQL):**  
-   * `ImportUseCase.commitStagedImport` creates new ticker (`XLK`) campaigns, attaches rolls, skips duplicates on re-commit, and rolls back on mid-batch failure.  
-   * `CampaignUseCase` persists triggers and journal entries in chronological order.  
-3. **UI / E2E Tests (Playwright):**  
-   * Covers all 12 acceptance tests in `pmcc-desk-complete-spec.md`, including `ALL` portfolio collapsible grouping, Harvest Reference visibility rules, Capital & Risk drill-down, and `XIRR`/`CAGR` toggling.
+Use Vitest for pure calculations and transition tables, temporary file-backed libSQL for rollback/replay/concurrency, cross-format parity checks and an external-network denial test, and Playwright for product §7. Include an isolated hosted parity run and restore drill. The [implementation plan](PMCC%20Desk%20Progressive%20Implementation%20Plan.md) maps each test to its delivery stage. No real brokerage credentials, live mutations or private exports in CI. Run the standalone build with external egress disabled. Bundle fonts and assets locally and verify each page loads without third-party requests.

@@ -1,69 +1,53 @@
-# PMCC Desk — Complete Product, UI & Behavioral Specification
+# PMCC Desk — Product, UI and behavioral specification
 
-**Version:** 1.1 (Implementation Handoff — Full Formula Spec)  
-**Date:** December 30, 2026  
-**Target Stack:** Next.js (App Router) \+ Turso (SQLite / libSQL \+ Drizzle ORM) \+ Tailwind CSS  
-**Optional Integrations:** Tastytrade CSV Import, Live Market Data / Quote Refresh, Google Sheets Read-Only Mirror, GitHub Actions SQLite Backup
+**Version 1.4 · December 30, 2026**
+[Technical design v1.3](PMCC%20Desk%20Technical%20Design%20Document.md) · [Implementation plan v1.3](PMCC%20Desk%20Progressive%20Implementation%20Plan.md)
 
----
+## 1. Purpose and release scope
 
-## 1\. Executive Summary & Motivation
+PMCC Desk helps one investor manage Poor Man’s Covered Calls across brokerage accounts. A campaign starts with a long call series and may include several simultaneous short calls. The daily workflow answers three questions. Which positions need attention? What can I sell against available contracts? At what net credit would I close each diagonal?
 
-### 1.1 What PMCC Desk Is
+**CSV is the only source of financial data in the first release.** Start from an empty database with an unmodified supported transaction export. Import initial trades and subsequent activity the same way. The owner can select files, accounts, baskets and proposed matches, then confirm. No typing, spreadsheet preparation, opening trade form or brokerage login is required for this workflow. Journal notes, account labels and policy settings are optional user input.
 
-**PMCC Desk** is a decision-focused portfolio and campaign workbench for managing **Poor Man's Covered Calls (PMCCs)**—diagonal debit spreads consisting of a deep-in-the-money Long LEAP call (typically $\geq 150$ DTE, $\sim 0.75\text{--}0.85\Delta$) paired with periodic short calls rolled for extrinsic decay.
+Develop locally using Next.js, TypeScript, Tailwind, Drizzle and SQLite. Preserve single-owner authenticated cloud access with Turso, responsive desktop, tablet and mobile views, automated backups and restore. Local operation needs no cloud configuration.
 
-### 1.2 Why We Are Leaving the Spreadsheet Paradigm
+| Standalone release | Optional extensions after observing CSV use |
+| --- | --- |
+| Tastytrade transaction CSV, broker-neutral CSV, opening balances and corrections by CSV | Additional broker file formats such as Schwab and direct transaction sync |
+| Three scoped views, group accounting, journal, triggers, targets and reviews | Automated monitoring of new market observations |
+| CSV quote snapshots, on-demand screening and local alert instructions | Live quotes, scheduled chain scans and individually approved native alerts |
+| Short and diagonal GTC calculations and manual execution at the broker | Order integration subject to a separate decision |
 
-The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but it created structural friction as campaign count, multi-contract rolls, and new tickers grew:
+Support raw Tastytrade transaction exports through a dedicated reader. Keep business rules independent of the brokerage. Schwab and other accounts can use compatible mapped or neutral CSVs. Verify native formats against representative exports before claiming support. CSV and Excel remain report downloads. No Google Sheets, broker API, paid market feed or streaming service is required.
 
-1. **High Maintenance Overhead for New Tickers:** Adding a new ticker required duplicating `Template`, re-checking header KPI cell references, and verifying scripts/conditional formatting ranges.  
-2. **Formula Fragility & `#REF!` Errors:** Cross-sheet rollups and dynamic campaign blocks risked broken references (e.g., `XLE` header `#REF!` cells).  
-3. **Decision Friction:** A 31-column grid (`A:AE`) optimizes for accounting history, not daily execution ("Should I roll, sell a new short leg, hold, or do nothing today?").  
-4. **Confusing / Premature Metrics:** Surface-level badges like a default `READY TO HARVEST` alert and a `Harvest / Basis` column obscured core decision gates (**Adjusted Cost Basis**, **Minimum Short Strike**, **Extrinsic Paid Off %**, **Theta Decay**, and **Underlying vs. Moving Averages**).  
-5. **Multi-Basket Growth:** A single Tastytrade account may expand into multiple logical baskets or brokerage sub-accounts over time.
+## 2. Account, campaign and position rules
 
-### 1.3 Core Design Principles
+| Entity | Ownership and behavior |
+| --- | --- |
+| Brokerage account | Created with a generated nickname and optional brokerage label or masked reference. Owns recorded executions and one or more baskets. Deduplicate across the entire account. |
+| Portfolio / basket | A logical grouping inside one account. Reassign a campaign within that account with a recorded reason. Its fills retain their identities. |
+| Strategy history | Links successive LEAP generations on the same underlying. Show cumulative P&L alongside independent campaigns. Only include generations visible within the selected scope. |
+| Campaign | One basket, underlying and long option series. Merge additional purchases of the identical series by default, preserving lots. Staging can create a separate campaign. A long roll starts a linked successor with fresh basis, return denominator and dates. |
+| Purchase lot | Preserve quantity, actual opening debit, date and entry spot per purchase. Campaign entry is a quantity-weighted summary. |
+| Contract group | Track the long contracts sharing an entry cost and the same realized premium history. A group has at most one active short series. Split groups to represent partial coverage, partial closes, different strikes or expirations. A common short execution can cover multiple groups via explicit allocations within a campaign. Flag cross-basket splits for reconciliation. |
+| Diagonal | One covered group and its current short, matched one-to-one. Calculate and close each independently. An uncovered group retains its own history. |
 
-* **Ledger-First, Zero-Manual-Campaign-Editing:** Trades enter via Tastytrade CSV staging/import; campaigns are created, updated, rolled, and closed automatically with manual overrides only for campaign grouping/reassignment, metadata, or audit-traced manual fills.  
-* **Three Purpose-Built Pillars:**  
-  1. **Active Campaigns (Decision Workbench):** Daily action queue \+ deep campaign decision inspector \+ contingency triggers \+ decision journal.  
-  2. **Capital Allocation & Risk:** Active-only capital exposure, concentration bars, theta, and basis summary (excluding archived profits).  
-  3. **Historical Performance:** Archived campaigns only, with **XIRR** (default, more conservative cash-flow-weighted benchmark), **CAGR**, and linear short-leg guards.  
-* **Multi-Portfolio Scoping:** Support **All Portfolios** (roll-up) and individual baskets/accounts (`portfolio_id`), with **All Portfolios** grouping the Daily Decision Queue by portfolio under collapsible headers.  
-* **Optional, Quiet Harvest Reference:** Harvesting (closing the full diagonal at a target % of floor profit) is **off by default** and hidden when no short call is active.
+Only committed CSV data and audited decisions about its allocation or supersession change positions. A quote, alert, calculated GTC price or expected expiration never changes the ledger. Flag excess shorts and carry stock resulting from exercise or assignment until resolved. Close a campaign only when all options and associated stock are flat and reconciliation is complete.
 
----
+## 3. Main workflows
 
-## 2\. Complete Decision Ledger (From Discussion)
+1. **Import CSV.** Drop one or more CSV files, confirm the detected format, target account and basket, review exceptions, then commit. On first use offer a generated account label and default basket with one click. Remember confirmed mappings. Stage successive overlapping exports without requiring date ranges or edited files.
+2. **Decide.** Review exceptions and harvest targets, inspect coverage and individual groups, run a short-call screen or choose to wait. Record a rationale and set a review date or trigger.
+3. **Act.** Copy a calculated limit or alert condition for use in the brokerage platform. Place orders and configure notifications there. Check existing short-only GTC orders before a diagonal exit. Import the next transaction CSV to reflect fills.
+4. **Review risk and history.** Drill into active exposure or compare closed campaigns and linked generations. Download the selected scope as CSV or Excel.
 
-| Area | Agreed Decision | Implementation Impact |
-| :---- | :---- | :---- |
-| **Position Creation & Updates** | Tastytrade CSV staging/import creates new campaigns (including new tickers like `XLK`), attaches short calls, links rolls, handles partial closes, and deduplicates overlapping exports. | Never manually hand-edit trade rows; provide a Campaign Drawer / reassignment controls for edge cases. |
-| **Annualized Returns** | Support **XIRR** (default/conservative), **CAGR**, and leg-level linear ROC. Flag short-hold legs (`days < 14`) so 3- to 7-day rolls do not fake triple-digit annualized yields. | Never simple-average sector CAGRs; use dollar-weighted portfolio rollups. |
-| **Harvesting / Basis** | Remove the confusing `Harvest / Basis` column from campaign tables. Show sequential post-close **Adj. Basis** and **Ext. Paid %**, and place **Adj. Basis → Ext. Paid → Min Strike** on campaign headers. | Keep **Harvest Reference** as an optional, off-by-default strip inside the Decision Inspector (hidden when `shortLeg === null`). |
-| **Information Architecture** | Split into 3 views: **Active Campaigns**, **Capital & Risk**, and **Historical**. Tuck CSV Import into a slide-over drawer. | Remove "Archived LEAP Basis Sum" KPI from Historical; replace with **Closed Campaigns** count. |
-| **Multi-Portfolio** | Add `portfolios` basket switcher \+ **Add Portfolio** modal. When scope is `ALL`, group the Daily Decision Queue by portfolio. | Scope CSV import target portfolio and `dedupeHash` by `portfolio_id`. |
-
----
-
-## 3\. Informal Key Workflows
-
-1. **Morning / Daily Decision Pass:** Open **Active Campaigns**. If in `All Portfolios`, scan collapsible portfolio headers for action counts; filter by `All`, `Action`, or `No Short`. Click a campaign to inspect Adjusted Basis, Min Short Strike, Extrinsic Paid %, Theta Decay, and Spot vs. 20/50/200-SMA. Review/edit the Contingency Trigger and append a Decision Log note.  
-2. **Periodic Trade Ingestion (CSV):** Click **Import CSV**, choose the target portfolio/basket, upload or paste a Tastytrade CSV (or pick a preset), review staged rows (new ticker creation, duplicate skips, multi-campaign `ATTACH` dropdowns), and **Commit**. Focus jumps to the newly created/updated campaign.  
-3. **Portfolio Risk & Rebalancing Check:** Switch to **Capital & Risk** to verify active capital concentration, open P\&L, daily theta, and average extrinsic paid. Click any row to jump directly into that campaign's Decision Inspector.  
-4. **Post-Mortem & Reporting:** Switch to **Historical** to inspect archived P\&L, closed campaign counts, and sector-grouped tables with **XIRR** / **CAGR** toggle.  
-5. **Adding a Basket / Sub-Account:** Click `+` beside the portfolio switcher, create the basket, and scope subsequent imports/views to it.
-
----
-
-## 4\. UI Design System & HTML/Tailwind Layouts
+## 4. UI Design System & HTML/Tailwind Layouts
 
 ### 4.1 Visual Tokens
 
-* **Dark-First Surfaces:** Canvas `bg-zinc-950`, cards/drawers `bg-zinc-900`, borders `border-zinc-800`, KPI wells `bg-zinc-950/70`, selected ring `border-emerald-500/60 ring-1 ring-emerald-500/20`.  
-* **Typography:** Sans for prose/labels; `font-mono` for tickers, strikes, DTE, deltas, prices, basis, theta, percentages, and order IDs.  
-* **Status Pills:** `WATCH_ROLL` (amber), `NO_SHORT` (sky), `HEALTHY` (emerald).  
+* **Dark-First Surfaces:** Canvas `bg-zinc-950`, cards/drawers `bg-zinc-900`, borders `border-zinc-800`, KPI wells `bg-zinc-950/70`, selected ring `border-emerald-500/60 ring-1 ring-emerald-500/20`.
+* **Typography:** Sans for prose/labels; `font-mono` for tickers, strikes, DTE, deltas, prices, basis, theta, percentages, and order IDs.
+* **Status Pills:** `REASSESS` (amber), `NO_SHORT` (sky), `HOLD` (emerald).
 * **Icons:** Inline SVGs (zero external icon-pack dependency required).
 
 ### 4.2 Global Shell & Scope Strip
@@ -81,8 +65,9 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
         <div class="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1">
           <select aria-label="Portfolio switcher" class="bg-transparent text-xs text-zinc-100 focus:outline-none">
             <option value="ALL">All Portfolios (2)</option>
-            <option value="PF-CORE">Core Sectors (TT Main)</option>
-            <option value="PF-BASKET2">Basket 2 — Defensives &amp; Growth</option>
+            <option value="AC-MAIN">Main — all baskets</option>
+            <option value="PF-CORE">Core Sectors (Main)</option>
+            <option value="PF-BASKET2">Defensives &amp; Growth</option>
           </select>
         </div>
         <button type="button" title="Add portfolio basket" class="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300">+</button>
@@ -99,7 +84,8 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
     <!-- Utility Actions -->
     <div class="flex items-center gap-2 shrink-0">
       <button type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs border border-zinc-800 bg-zinc-900 hover:bg-zinc-800">Import CSV</button>
-      <button type="button" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs border border-zinc-800 bg-zinc-900 hover:bg-zinc-800">Quotes</button>
+      <button type="button" class="px-2 py-1 text-xs">Export CSV</button>
+      <button type="button" class="px-2 py-1 text-xs">Export Excel</button>
     </div>
   </div>
 </header>
@@ -136,7 +122,7 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
     <div class="rounded-xl border border-zinc-800/90 bg-zinc-900/30 overflow-hidden">
       <button type="button" class="w-full px-3 py-2 bg-zinc-900/90 hover:bg-zinc-800/70 flex items-center justify-between gap-2 text-left border-b border-zinc-800/70">
         <div class="flex items-center gap-1.5 min-w-0">
-          <span class="text-xs font-semibold text-zinc-200 truncate">Core Sectors (TT Main)</span>
+          <span class="text-xs font-semibold text-zinc-200 truncate">Core Sectors (Main)</span>
           <span class="text-[11px] text-zinc-500 font-mono">(3)</span>
           <span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">1 action</span>
         </div>
@@ -150,15 +136,15 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
               <span class="font-semibold text-sm">XLI</span>
               <span class="text-xs text-zinc-400">3× 135C 2027-06</span>
             </div>
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-500/15 text-amber-300 border-amber-500/30">Roll Short Call Soon</span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-500/15 text-amber-300 border-amber-500/30">Hold · 3/3 covered</span>
           </div>
           <div class="mt-2.5 grid grid-cols-3 gap-2 text-xs">
             <div><div class="text-[10px] text-zinc-500 uppercase">Adj. Basis</div><div class="font-mono">$9.21</div></div>
-            <div><div class="text-[10px] text-zinc-500 uppercase">Ext. Paid</div><div class="font-mono">92%</div></div>
-            <div><div class="text-[10px] text-zinc-500 uppercase">Theta / Day</div><div class="font-mono text-emerald-400">+$156</div></div>
+            <div><div class="text-[10px] text-zinc-500 uppercase">Ext. Paid</div><div class="font-mono">84%</div></div>
+            <div><div class="text-[10px] text-zinc-500 uppercase">Net Theta / Day</div><div class="font-mono text-emerald-400">+$33</div></div>
           </div>
           <div class="mt-2.5 pt-2 border-t border-zinc-800/80 text-[11px] text-zinc-400 truncate">
-            If XLI closes &gt; $145.50 before Jan 8, roll out &amp; up to Feb $149C for credit.
+            If XLI closes &gt; $145.50 before Jan 8, review this diagonal.
           </div>
         </button>
       </div>
@@ -172,13 +158,13 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
         <div>
           <div class="flex items-center gap-2.5 flex-wrap">
             <h2 class="text-lg font-semibold">XLI Campaign (3 Contracts)</h2>
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-500/15 text-amber-300 border-amber-500/30">Roll Short Call Soon</span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border bg-amber-500/15 text-amber-300 border-amber-500/30">Hold · 3/3 covered</span>
           </div>
-          <p class="text-xs text-zinc-400 mt-0.5">Industrials • Core Sectors (TT Main) • LEAP exp 2027-06-17 (169 DTE)</p>
+          <p class="text-xs text-zinc-400 mt-0.5">Industrials • Core Sectors (Main) • LEAP exp 2027-06-17 (169 DTE)</p>
         </div>
         <div class="text-right">
           <div class="text-[11px] text-zinc-400">Net Campaign P&amp;L</div>
-          <div class="text-lg font-mono font-semibold text-rose-400">-$612</div>
+          <div class="text-lg font-mono font-semibold text-emerald-400">+$348</div>
         </div>
       </div>
 
@@ -189,19 +175,19 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
           <div class="text-[10px] text-zinc-500">vs $11.13 entry</div>
         </div>
         <div class="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
-          <div class="text-[11px] text-zinc-400">Min Short Strike</div>
+          <div class="text-[11px] text-zinc-400">Strike threshold</div>
           <div class="text-base font-mono font-semibold mt-0.5 text-amber-300">$144.21</div>
           <div class="text-[10px] text-zinc-500">LEAP + adj. basis</div>
         </div>
         <div class="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
           <div class="text-[11px] text-zinc-400">Extrinsic Paid</div>
-          <div class="text-base font-mono font-semibold mt-0.5 text-emerald-400">91.7%</div>
-          <div class="text-[10px] text-zinc-500">Rem: $0.62</div>
+          <div class="text-base font-mono font-semibold mt-0.5 text-emerald-400">83.84%</div>
+          <div class="text-[10px] text-zinc-500">Rem: $3.25</div>
         </div>
         <div class="p-3 rounded-lg bg-zinc-950/70 border border-zinc-800">
-          <div class="text-[11px] text-zinc-400">Theta Decay</div>
-          <div class="text-base font-mono font-semibold mt-0.5">+$156/d</div>
-          <div class="text-[10px] text-zinc-500">16 DTE • Δ 0.31</div>
+          <div class="text-[11px] text-zinc-400">Net Theta</div>
+          <div class="text-base font-mono font-semibold mt-0.5">+$33/d</div>
+          <div class="text-[10px] text-zinc-500">Long −$12 · Short +$45</div>
         </div>
       </div>
 
@@ -225,10 +211,10 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
 
       <div class="px-3.5 py-2.5 rounded-xl bg-zinc-950/40 border border-zinc-800/80 flex items-center justify-between gap-2 text-xs">
         <div class="flex items-center gap-2 text-zinc-400">
-          <span class="text-zinc-300 font-medium">Harvest Reference</span>
-          <span class="text-zinc-500">Off</span>
+          <span class="text-zinc-300 font-medium">Diagonal exit · 65%</span>
+          <span class="text-zinc-500">Reference $1,167 · Raw credit $9.6385</span>
         </div>
-        <button type="button" class="px-2 py-0.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] text-zinc-300">Show</button>
+        <button type="button" class="px-2 py-0.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-[11px] text-zinc-300">Show calculation</button>
       </div>
 
       <div class="overflow-x-auto rounded-lg border border-zinc-800">
@@ -256,8 +242,8 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800 flex flex-col gap-2">
-          <div class="text-xs font-medium">Contingency Trigger</div>
-          <textarea rows="3" class="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-2 text-xs text-zinc-200">If XLI closes &gt; $145.50 before Jan 8, roll out &amp; up to Feb $149C for credit.</textarea>
+          <div class="text-xs font-medium">Contingency note</div>
+          <textarea rows="3" class="w-full rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-2 text-xs text-zinc-200">If XLI closes &gt; $145.50 before Jan 8, review this diagonal.</textarea>
         </div>
         <div class="p-3.5 rounded-xl bg-zinc-950/60 border border-zinc-800 flex flex-col gap-2">
           <div class="text-xs font-medium">Decision Log</div>
@@ -289,7 +275,7 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
   <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
     <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800"><div class="text-xs text-zinc-400">Active Capital</div><div class="text-2xl font-mono font-semibold mt-1">$8,444</div></div>
     <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800"><div class="text-xs text-zinc-400">Open Net P&amp;L</div><div class="text-2xl font-mono font-semibold mt-1 text-rose-400">-$285</div></div>
-    <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800"><div class="text-xs text-zinc-400">Est. Daily Theta</div><div class="text-2xl font-mono font-semibold mt-1 text-emerald-400">+$225/d</div></div>
+    <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800"><div class="text-xs text-zinc-400">Net Daily Theta</div><div class="text-2xl font-mono font-semibold mt-1 text-emerald-400">+$45/d</div></div>
     <div class="p-4 rounded-xl bg-zinc-900 border border-zinc-800"><div class="text-xs text-zinc-400">Avg. Extrinsic Paid</div><div class="text-2xl font-mono font-semibold mt-1">86.6%</div></div>
   </div>
 
@@ -303,7 +289,7 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
           <th class="py-3 px-4 text-right">Capital</th>
           <th class="py-3 px-4">Share</th>
           <th class="py-3 px-4 text-right">Adj. Basis</th>
-          <th class="py-3 px-4 text-right">Min Strike</th>
+          <th class="py-3 px-4 text-right">Threshold</th>
           <th class="py-3 px-4 text-right">Ext. Paid</th>
           <th class="py-3 px-4 text-right">Net P&amp;L</th>
         </tr>
@@ -311,7 +297,7 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
       <tbody class="divide-y divide-zinc-800/80">
         <tr class="hover:bg-zinc-800/50 cursor-pointer">
           <td class="py-3 px-4 font-semibold">XLI</td>
-          <td class="py-3 px-4 text-zinc-400">Core Sectors (TT Main)</td>
+          <td class="py-3 px-4 text-zinc-400">Core Sectors (Main)</td>
           <td class="py-3 px-4 font-mono">3×</td>
           <td class="py-3 px-4 text-right font-mono">$3,339</td>
           <td class="py-3 px-4 w-40">
@@ -322,8 +308,8 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
           </td>
           <td class="py-3 px-4 text-right font-mono">$9.21</td>
           <td class="py-3 px-4 text-right font-mono">$144.21</td>
-          <td class="py-3 px-4 text-right font-mono">92%</td>
-          <td class="py-3 px-4 text-right font-mono text-rose-400">-$612</td>
+          <td class="py-3 px-4 text-right font-mono">84%</td>
+          <td class="py-3 px-4 text-right font-mono text-emerald-400">+$348</td>
         </tr>
       </tbody>
     </table>
@@ -338,7 +324,7 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
   <div class="flex flex-wrap items-end justify-between gap-3">
     <div>
       <h1 class="text-base font-semibold">Historical Performance</h1>
-      <p class="text-xs text-zinc-400">Archived campaigns only. XIRR is typically the more conservative cash-flow-weighted benchmark.</p>
+      <p class="text-xs text-zinc-400">Archived campaigns only. XIRR uses dated cash flows.</p>
     </div>
     <div class="flex items-center gap-1 bg-zinc-900 p-1 rounded-lg border border-zinc-800 text-xs">
       <button type="button" class="px-2.5 py-1 rounded bg-zinc-800 text-white">XIRR</button>
@@ -385,22 +371,26 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
   <div class="w-full max-w-2xl bg-zinc-900 border-l border-zinc-800 p-5 flex flex-col gap-4 overflow-y-auto">
     <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
       <div>
-        <h2 class="text-sm font-semibold">Tastytrade CSV Import &amp; Staging</h2>
-        <p class="text-[11px] text-zinc-400">Deduplicates by Order + OCC + Action, creates new ticker campaigns, and links rolls before commit.</p>
+        <h2 class="text-sm font-semibold">CSV Import &amp; Staging</h2>
+        <p class="text-[11px] text-zinc-400">Check execution history across the account and review group allocations.</p>
       </div>
       <button type="button" aria-label="Close import drawer" class="text-zinc-400 hover:text-white">×</button>
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <label class="flex flex-col gap-1.5 text-xs">
-        <span class="text-zinc-400">Target Portfolio / Basket</span>
+        <span class="text-zinc-400">Account</span>
+        <select aria-label="Brokerage account"><option>Main</option></select>
+      </label>
+      <label class="flex flex-col gap-1.5 text-xs">
+        <span class="text-zinc-400">Default basket</span>
         <select class="rounded-lg bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-zinc-100">
-          <option value="PF-CORE">Core Sectors (TT Main)</option>
-          <option value="PF-BASKET2">Basket 2 — Defensives &amp; Growth</option>
+          <option value="PF-CORE">Core Sectors (Main)</option>
+          <option value="PF-BASKET2">Defensives &amp; Growth</option>
         </select>
       </label>
       <div class="flex flex-col gap-1.5 text-xs">
-        <span class="text-zinc-400">Sample Tastytrade Presets</span>
+        <span class="text-zinc-400">Sample CSV presets</span>
         <div class="flex flex-wrap gap-1.5">
           <button type="button" class="px-2.5 py-1.5 rounded-lg border text-[11px] bg-emerald-500/15 border-emerald-500/40 text-emerald-200">New Ticker (XLK)</button>
           <button type="button" class="px-2.5 py-1.5 rounded-lg border text-[11px] bg-zinc-950 border-zinc-800 text-zinc-400">Roll Short (XLI)</button>
@@ -412,12 +402,12 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
     <div class="flex flex-col gap-2">
       <div class="flex items-center justify-between text-xs">
         <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-dashed border-zinc-700 bg-zinc-950/70 text-zinc-300 cursor-pointer">
-          <span>Upload .csv file</span>
-          <input type="file" accept=".csv,text/csv" class="hidden" />
+          <span>Choose CSV files</span>
+          <input type="file" accept=".csv,text/csv" multiple class="hidden" />
         </label>
-        <span class="text-[11px] font-mono text-zinc-500">2 to apply • 1 duplicate skipped</span>
+        <span class="text-[11px] font-mono text-zinc-500">1 to apply • 1 duplicate skipped</span>
       </div>
-      <textarea rows="4" aria-label="Tastytrade CSV payload" class="w-full rounded-lg bg-zinc-950 border border-zinc-800 p-2.5 font-mono text-[11px] text-zinc-200"></textarea>
+      <p class="text-xs text-zinc-400">Detected transaction history · Review matched rows below.</p>
     </div>
 
     <div class="rounded-xl border border-zinc-800 bg-zinc-950/60 overflow-x-auto">
@@ -430,7 +420,7 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
         </thead>
         <tbody class="divide-y divide-zinc-800/70">
           <tr>
-            <td class="py-2.5 px-3 font-mono"><div class="text-zinc-200 font-semibold">XLK</div><div class="text-zinc-500">TT-901 • 2026-12-30</div></td>
+            <td class="py-2.5 px-3 font-mono"><div class="text-zinc-200 font-semibold">XLK</div><div class="text-zinc-500">EX-901 • 2026-12-30</div></td>
             <td class="py-2.5 px-3"><div class="font-mono text-zinc-200">BUY_TO_OPEN 205C</div><div class="text-zinc-500">exp 2027-09-17</div></td>
             <td class="py-2.5 px-3 text-right font-mono text-zinc-200">2× @ $28.40</td>
             <td class="py-2.5 px-3">
@@ -440,8 +430,8 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
             </td>
           </tr>
           <tr class="opacity-55">
-            <td class="py-2.5 px-3 font-mono"><div class="text-zinc-200 font-semibold">XLI</div><div class="text-zinc-500">TT-774 • 2026-12-11</div></td>
-            <td class="py-2.5 px-3"><div class="font-mono text-zinc-200">SELL_TO_CLOSE 146C</div><div class="text-zinc-500">exp 2027-01-15</div></td>
+            <td class="py-2.5 px-3 font-mono"><div class="text-zinc-200 font-semibold">XLI</div><div class="text-zinc-500">EX-774 • 2026-12-11</div></td>
+            <td class="py-2.5 px-3"><div class="font-mono text-zinc-200">BUY_TO_CLOSE 146C</div><div class="text-zinc-500">exp 2027-01-15</div></td>
             <td class="py-2.5 px-3 text-right font-mono text-zinc-200">3× @ $1.18</td>
             <td class="py-2.5 px-3"><span class="inline-flex px-2 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-zinc-700">Duplicate (Skipped)</span></td>
           </tr>
@@ -451,129 +441,180 @@ The prior Google Sheets tracker (`PMCC Tracker`) served as a working ledger, but
 
     <div class="flex items-center justify-between pt-2 border-t border-zinc-800 mt-auto">
       <button type="button" class="px-3 py-1.5 rounded-lg border border-zinc-800 text-xs text-zinc-300">Cancel</button>
-      <button type="button" class="px-4 py-2 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-xs font-medium text-emerald-200">Commit 2 Rows to Portfolio</button>
+      <button type="button" class="px-4 py-2 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-xs font-medium text-emerald-200">Commit 1 Row</button>
     </div>
   </div>
 </div>
 ```
 
----
 
-## 5\. Behavioral Specification
+### 4.7 CSV import from an empty account
 
-### 5.1 Portfolio Switching & Grouping
+**Import CSV** is the primary action on the empty state and in the header. Accept drag-and-drop or file selection. Detect transactions, opening balances and market observations by headers. Offer a dropdown for ambiguous formats and click-to-map columns for compatible unfamiliar files. Reuse confirmed mappings only for matching headers. Never require reformatting a supported export or generating IDs by hand.
 
-* Switching the header portfolio dropdown updates `portfolioScope` (`ALL` or a specific `portfolioId`).  
-* When `portfolioScope === "ALL"`, the **Daily Decision Queue** groups campaigns by portfolio under collapsible headers showing name, count, action badge (if $>0$), and capital total.  
-* When `portfolioScope !== "ALL"`, the queue renders a flat list for that basket.
+Show a read-only preview with file and row references, signed cash, related roll or settlement legs, proposed campaigns, allocations, duplicate counts and unresolved rows. Expand exceptions first. Accept group suggestions, select another match or defer. No inline price, quantity, fee, date or quote edits. If a required fact is missing, identify the missing column or event and accept a replacement or additional CSV. Missing optional data leaves only dependent metrics unavailable.
 
-### 5.2 Active Campaigns (Decision Workbench)
+### 4.8 Additional controls
 
-* Queue filters (`All`, `Action`, `No Short`) filter scoped active campaigns.  
-* Selecting any campaign loads it into the **Decision Inspector**.  
-* **Contingency Trigger** edits persist immediately to campaign state (and API in production).  
-* **Decision Log** appends dated notes to the top of the campaign's journal.  
-* **Harvest Reference** is hidden when `shortLeg === null`; when present, it is off by default and toggles between `Show` and `Hide`.
+The HTML sketches illustrate layout. Rows are excerpts. In the XLI example use December 30, 2026 as the observation date and per-share long-option theta values of −$0.04 for the LEAP and −$0.15 for the near call. The three paired contracts contribute −$12 and +$45 daily. Sections 5–7 govern behavior. On narrow screens stack the queue and inspector, retain filters and selection on back navigation, and keep tables scrollable with headers. All controls have keyboard access and visible focus. Show severity and freshness in text as well as color.
 
-### 5.3 Capital Allocation & Risk
+The inspector expands into a group table with quantity, purchase lot, short series, adjusted basis, minimum strike, target credits, current quotes, timestamps and group actions. Include closed-short history with basis after each close. Provide a settings panel, screen results, review-date picker, structured trigger editor, manual alert checklist and reconciliation drawer. Show pending, empty, offline, stale, failed-save and retry states. Keep sample imports confined to test/demo data.
 
-* Aggregates **Active Capital**, **Open Net P\&L**, **Est. Daily Theta**, and **Avg. Extrinsic Paid** over `scopedActive` only.  
-* Shows a `Portfolio` column only when `portfolioScope === "ALL"`.  
-* Clicking any row focuses that campaign and switches to **Active Campaigns**.
+## 5. Behavior
 
-### 5.4 Historical Performance
+### 5.1 Navigation and scope
 
-* Aggregates **Archived Realized P\&L** and **Closed Campaigns** count over `scopedArchived` only.  
-* Toggles between `XIRR` and `CAGR` across campaign rows and the portfolio summary card.  
-* Ticker groups expand/collapse on header click.
+Switch among All Portfolios, one brokerage account and one basket. Group the consolidated queue by account then basket, the account queue by basket, and show a flat queue for one basket. Collapsible headers show active count, campaigns requiring action and active capital. Display both full counts and filtered counts when filtering. Creating a basket requires an account and selects the new basket for views and imports. Clear any out-of-scope selection on scope changes.
 
-### 5.5 CSV Import & Staging
+### 5.2 Daily decisions
 
-* Computes `dedupeKey =` $portfolioId|${orderNo}\|$occSymbol|${action}\`\` (or `orderNo|occSymbol|action` in client preview).  
-* Matching rows are marked `Duplicate (Skipped)` and excluded from commit.  
-* New `BUY_TO_OPEN` LEAPs on unseen tickers default to `Create New Campaign`.  
-* Multiple open campaigns on the same underlying surface a secondary campaign picker.  
-* On **Commit**, applies actionable rows, records deduplication keys, focuses the last affected campaign, switches to **Active Campaigns**, and displays a confirmation toast.
+Show all reasons on the campaign, including affected groups. Count each campaign once in Action. Sort by most urgent reason, earliest due date, ticker and campaign ID. The following order is the proposed initial priority.
 
----
+| Reason | Queue behavior |
+| --- | --- |
+| Assignment with open stock, excess shorts, unresolved position or conflicting records | Action to reconcile. Suppress affected trade calculations until quantities and cash agree. |
+| Diagonal at harvest target, structured trigger fired, review date reached | Action to review. A target crossing is an indication based on the displayed snapshot. |
+| Short at its 50% target | Show target reached and prompt to verify the existing GTC. Do not assume a fill or suggest a duplicate order. |
+| Available long contracts | Show uncovered count and a screening opportunity. The No Short filter includes partially covered campaigns. Waiting suppresses routine opportunities except on a new recovery signal. |
+| Missing or stale data | Identify unavailable signals and last update. Continue date-based reviews. Never report an unavailable signal as healthy. |
+| Otherwise | Hold. DTE, delta and moving averages alone do not generate unsolicited roll instructions. |
 
-## 6\. Analytics Math & Data Model (Turso / SQLite)
+Provide All, Action and No Short filters. Selecting a campaign shows weighted summary metrics and independent group decisions. Net theta is the headline. Display long, short and net components, actual coverage, timestamped marks, underlying change from entry, and 20/50/200-session moving averages.
 
-### 6.1 Cash-Flow & Sign Conventions
+**Waiting.** Record when contracts became uncovered separately from when the user chose Wait. Set the review date to 14 calendar days from that choice, with global and campaign overrides. During waiting, a configured underlying recovery threshold can surface an early opportunity. With no recovery threshold, use explicit screening and the date. On the due date show Reassess unless coverage has been restored or the review rescheduled. Offer continued waiting, longer expirations, revised criteria or LEAP review. Journal each choice. Retain independent waiting dates when groups split.
 
-All dollar formulas assume standard **option contract multiplier** $M=100$ shares per contract and signed cash flows from the account's perspective:
+**Journal and triggers.** Autosave contingency text with visible retry on failure. Append dated decision notes newest first. Free text is never executed. Allow multiple structured rules with a campaign or group, metric, comparison, threshold and optional expiry. Support price, date, DTE, delta, profitability and price versus SMA. Evaluate due dates on opening or resuming the app and at calendar changes while open. Evaluate quote conditions on newly supplied observations and closing-price rules on completed sessions. Support acknowledge, dismiss and snooze until a specified time. Log changes and firings. Acknowledge suppresses a repeat until reset, dismissal disables the rule, snooze reevaluates at its end.
 
-* **Opening Debit (`BUY_TO_OPEN` LEAP):** `cash_total` $<0$ (entry price per share $P_{\text{leap,open}} = |CF_{\text{leap,open}}| / (Q_{\text{leap}} \cdot 100)$).  
-* **Opening Credit (`SELL_TO_OPEN` Short):** `cash_total` $>0$.  
-* **Closing Debit (`BUY_TO_CLOSE` Short):** `cash_total` $<0$.  
-* **Closing Credit (`SELL_TO_CLOSE` LEAP):** `cash_total` $>0$.  
-* **Fees / Commissions:** Included directly inside `cash_total` on ledger fills so realized P\&L is net of fees.
+### 5.3 Short-call screening
 
-### 6.2 Active Campaign & Decision Formulas
+Run on demand for available contracts using candidates imported from option-chain CSVs. Show how many contracts were supplied. Screening a subset cannot establish the best strike in the whole market. Show quote source, as-of time, bid/ask/midpoint, spread, volume, open interest, delta, DTE, premium, normalized yields at bid and midpoint, target profit dollars and reasons for rank or exclusion. Start with configurable global preferences, with per-ticker premium and campaign screening overrides. Record the effective rules used.
 
-1. **Active Capital Allocated (Dollars):** $$\text{Capital}_{\text{active}} = Q_{\text{leap,open}} \cdot P_{\text{leap,open}} \cdot 100$$ *(Uses open LEAP debit basis; excludes closed/archived campaigns.)*
+| Criterion | Treatment |
+| --- | --- |
+| Eligible series | Standard 100-share calls on the same underlying. Proposed guard for new shorts is expiration strictly before the LEAP. Enforce available quantity and group minimum strike. |
+| Premium | Require midpoint ≥ $0.50/share by default. If bid is lower than the minimum, flag that the limit may not fill. |
+| DTE | Prefer 30–45 days. Allow shorter contracts. Exclude over 60 days unless explicitly overridden. |
+| Call delta | Prefer 0.20–0.30 inclusive, then above 0.30 through 0.40. Other eligible deltas rank lower. Exclude above 0.45 unless explicitly overridden. |
+| 30-day gross yield | Prefer ≥ 2.5%, accept ≥ 2% and below 2.5%, rank lower below 2%. Yield is a preference. |
+| Liquidity | Prefer tighter spreads and flag wide markets using a configurable threshold. Display open interest and volume without hard exclusions. |
 
-2. **Closed-Leg Realized P\&L:** $$\text{P\&L}_{\text{leg,realized}} = \sum_{f \in \text{fills}(\text{leg})} CF_f$$
+Proposed ranking within eligible contracts, in order, favors acceptable-or-better yield, preferred DTE, delta band, yield band, narrower spread, higher yield and contract symbol. Thus lower preferred delta wins when both candidates have adequate yield and similar expiry. Require positive DTE and valid, fresh, uncrossed two-sided quotes and delta for ranked snapshot results. Keep incomplete candidates separate with a reason. No streaming chain scan in this release.
 
-3. **Open-Leg Unrealized P\&L:** $$\text{P\&L}_{\text{leap,open}} = (m_{\text{leap}} - P_{\text{leap,open}}) \cdot Q_{\text{leap,open}} \cdot 100$$ $$\text{P\&L}_{\text{short,open}} = (P_{\text{short,open}} - m_{\text{short}}) \cdot Q_{\text{short,open}} \cdot 100$$ where $m$ is the mid/mark quote per share from `quote_cache`.
+### 5.4 Manual alerts and targets
 
-4. **Net Campaign P\&L (Active):** $$\text{P\&L}_{\text{campaign,net}} = \sum \text{P\&L}_{\text{leg,realized}} + \text{P\&L}_{\text{leap,open}} + \text{P\&L}_{\text{short,open}}$$
+Keep reminders and structured triggers in PMCC Desk. Show the last evaluation and market observation times. Reevaluate due dates and snoozes after downtime. Never infer intraday crossings between snapshots. Display **Met as of [time]** for an observed threshold and **Unknown** when required data is missing. Stale data can inform historical review only. No background price monitoring or external notification is promised in standalone mode.
 
-5. **Sequential Post-Close Adjusted Cost Basis (Per Share):** Start at $B_0 = P_{\text{leap,open}}$. After each closed short-call leg $k$ (or roll credit/debit) with net per-share cash harvested $\Delta c_k = \text{P\&L}_{\text{short},k} / (Q_{\text{leap,open}} \cdot 100)$: $${B}_{k}={B}_{k-1}-\Delta {c}_{k}$$
+Provide copyable alert instructions with instrument, field, operator, value and optional expiry. Users may record that they set or removed an alert externally. Label this status self-reported. Flag instructions needing review after a position changes. Preserve multi-leg conditions exactly and never claim that a broker supports them. No broker request is made.
 
-   &nbsp;Display $B_{\text{current}}$ on the campaign header and sequential ${B}_{k}$ on closed short-leg history rows.
+Show short buyback and diagonal exit limits independently. Harvest calculations are always available for eligible groups, with optional detail disclosure. Show N/A on uncovered groups. Display a reminder to coordinate overlapping GTCs. The first release has no order submission or order-management path.
 
-6. **Minimum Short Strike (Break-Even Floor):** $$K_{\text{min}} = K_{\text{leap}} + B_{\text{current}}$$ *(Any short call struck $\ge K_{\text{min}}$ avoids locking in a below-basis assignment loss at LEAP strike $K_{\text{leap}}$.)*
+### 5.5 Ledger entry, imports and exceptions
 
-7. **Initial LEAP Extrinsic & Extrinsic Paid Off %:** $$E_0 = \max\Big(P_{\text{leap,open}} - \max(S_{\text{open}} - K_{\text{leap}}, 0),\; 0\Big)$$ $$E_{\text{rem}} = \max\Big(m_{\text{leap}} - \max(S_{\text{now}} - K_{\text{leap}}, 0),\; 0\Big)$$ $$\text{ExtPaidPct} = \begin{cases} \dfrac{\sum_{k \in \text{closed shorts}} \text{P\&L}_{\text{short},k}}{E_0 \cdot Q_{\text{leap,open}} \cdot 100} \times 100, & E_0 > 0 \\ 0, & E_0 = 0 \end{cases}$$
+- Each file has a format, source and data type. Support raw Tastytrade activity and broker-neutral exports. Additional CSVs can supply starting positions, historical closes, spot, marks, Greeks and candidate contracts. A trade-only import must work by itself. Show last import times and missing data by type. Never substitute an execution price for a current mark.
+- A new brokerage account starts with its own identity. Existing campaigns retain their original account and history. For an existing position moved between brokers, flag possible overlap for review. Do not infer a sale, repurchase or realized return from a transfer. Automatic in-kind transfer matching is deferred.
 
-8. **Estimated Daily Theta Decay (Dollars/Day):** $$\Theta_{\text{campaign}} = \begin{cases} \theta_{\text{short}} \cdot Q_{\text{short,open}} \cdot 100, & \text{short leg open} \\ 0, & \text{no short leg open} \end{cases}$$ *(Note: $\theta_{\text{short}}$ is stored as positive dollars-per-share decay for short calls so portfolio rollups sum cleanly.)*
+- Stage per account. Verify the source account when present. Show new, merge, attach, pick, roll, duplicate, unrelated and unresolved rows with reasons. Preserve legitimate split fills, link dependent rows in the batch and require selection when multiple campaigns or groups qualify. A purchase on a previously closed ticker can start a new campaign.
+- Prefer complete history. An opening-balance CSV records an effective instant, long lots, open short credits, quantities, prior realized results and supporting notes per group. Mark incomplete history. Hold overlaps at or before that instant for reconciliation. Replace a snapshot only after explicit review of a matching reconstructed ledger. Do not add both.
+- Book ordinary expirations, assignments, exercises and related stock trades using actual events. Keep adjusted contracts, corporate actions and ambiguous stock allocations visible for manual reconciliation. Accept late history and corrections through additional CSVs. Match and confirm the affected original rows, preserving an audit trail. Reassignment can change grouping only. Preserve originals.
+- Commit reviewed changes atomically. Report applied, skipped and unresolved counts. Focus the last affected campaign in Active or Historical as appropriate. Preserve focus on duplicate-only commits. Refreshing quotes or failing to find entry spot must never undo an import.
 
-9. **Underlying vs. Moving Averages:** $$\Delta S_{\text{pct}} = \frac{S_{\text{now}} - S_{\text{entry}}}{S_{\text{entry}}} \times 100, \qquad \text{flag}_{n} = \begin{cases} \text{ABOVE}, & S_{\text{now}} \ge \text{SMA}_{n} \\ \text{BELOW}, & S_{\text{now}} < \text{SMA}_{n} \end{cases} \quad n \in \{20, 50, 200\}$$
+### 5.6 Risk, history and downloads
 
-10. **Optional Harvest Reference (Off by Default; Short Leg Required):** $$\text{FloorProfit} = \max\Big(\big[(K_{\text{short}} - K_{\text{leap}}) - B_{\text{current}}\big] \cdot Q_{\text{leap,open}} \cdot 100,\; 0\Big)$$ $$\text{HarvestTarget} = \text{FloorProfit} \cdot \text{harvestTargetPct}$$
+Capital & Risk includes active campaigns only. Show allocated long debit, concentration, open campaign net P&L, net theta with components, weighted extrinsic paid, basis and coverage. Show stock exposure separately so a zero-LEAP campaign with stock remains visible. Show account and basket columns in consolidated scope and basket in account scope. A row opens the inspector.
 
-11. **Capital Allocation Portfolio Share %:** $$\text{Share}_{i} = \begin{cases} \dfrac{\text{Capital}_{i}}{\sum_{j \in \text{scopedActive}} \text{Capital}_{j}} \times 100, & \sum \text{Capital}_{j} > 0 \\ 0, & \text{otherwise} \end{cases}$$
+Historical groups closed campaigns by ticker, supports sector filtering and expandable leg history, and defaults to XIRR with a CAGR toggle. Show closed count and archived realized P&L. A linked timeline can also show active successors, clearly separating their current P&L from archived totals. No cross-scope leakage or double-counting linked campaigns.
 
-### 6.3 Archived Annualized Return Formulas
+**Export CSV** and **Export Excel** download the current report for the selected scope and filters, independent of collapsed rows. Include a generation time, reporting currency, masked account, basket, stable identifiers, metric units and freshness/completeness where applicable. CSV is a flat report. Excel is an .xlsx workbook with the same report and relevant group or leg detail. Keep the source database unchanged. Exclude secrets and private notes by default. Downloads are reports, separate from automatic backups.
 
-1. **Holding Days & Short-Hold Guard:** $$D_{\text{leg}} = \max\Big(\text{round}\big((t_{\text{close}} - t_{\text{open}}) / 86400\big),\; 1\Big), \qquad \text{shortHoldFlag} = (D_{\text{leg}} < 14)$$
+## 6. Calculation contract
 
-2. **Leg Linear Annualized ROC (Closed Legs):** $$\text{ROC}_{\text{leg}} = \frac{\text{P\&L}_{\text{leg,realized}}}{\text{Capital}_{\text{leap,campaign}}}, \qquad \text{AnnROC}_{\text{leg,linear}} = \text{ROC}_{\text{leg}} \cdot \frac{365}{D_{\text{leg}}}$$ *(UI rule: display `shortHoldFlag` warning badge when $D_{\text{leg}} < 14$ so 3- to 7-day rolls are not treated as sustainable CAGR.)*
+### 6.1 Cash, quantities and P&L
 
-3. **Campaign Realized ROC & CAGR:** $$D_{\text{camp}} = \max\Big(\text{round}\big((t_{\text{camp,close}} - t_{\text{camp,open}}) / 86400\big),\; 1\Big)$$ $$\text{ROC}_{\text{camp}} = \frac{\text{P\&L}_{\text{camp,realized}}}{\text{Capital}_{\text{leap,camp}}}$$ $$\text{CAGR}_{\text{camp}} = \begin{cases} \left(1 + \text{ROC}_{\text{camp}}\right)^{365 / D_{\text{camp}}} - 1, & 1 + \text{ROC}_{\text{camp}} > 0 \\ \text{ROC}_{\text{camp}} \cdot \dfrac{365}{D_{\text{camp}}}, & 1 + \text{ROC}_{\text{camp}} \le 0 \end{cases}$$
+Use USD, signed net cash from the account perspective, positive quantity magnitudes, and multiplier M = 100 for supported options and 1 for stock. Buys consume cash, sales receive cash, and fees enter net cash exactly once. Keep gross execution price separately. Carry full precision through comparisons. Round for display and valid order increments only.
 
-4. **XIRR (Dated Cash-Flow Internal Rate of Return):** Given pairs $(C{F}_{i},{t}_{i})$ of dated campaign (or portfolio) fills, solve for annualized rate $r>-0.99$ such that: $$f(r)=\sum\limits_{i}^{}\frac{C{F}_{i}}{(1+r{)}^{({t}_{i}-{t}_{0})/365}}=0$$
+For each closed portion, realized P&L is allocated net opening cash plus net closing cash. For each open portion, unrealized P&L is allocated net opening cash plus signed marked value (positive long, negative short). Campaign net P&L is realized plus unrealized. For a complete history it must equal the sum of all net cash plus the marked liquidation value of remaining positions. An opening balance supplies prior realized results and remaining opening cash once. No adjusted basis subtraction in this P&L calculation.
 
-   * **Solver:** Newton-Raphson using derivative $f'(r)=\sum\limits_{i}^{}-\frac{{t}_{i}-{t}_{0}}{365}\cdot C{F}_{i}\cdot (1+r{)}^{-({t}_{i}-{t}_{0})/365-1}$, starting at ${r}_{0}=0.15$, tolerance $1{0}^{-7}$, max $100$ iterations.  
-   * **Fallback:** If all cash flows share the same sign or Newton-Raphson fails to converge within bounds $[-0.99,10.0]$, fall back to bisection on $[-0.99,10.0]$; if still non-convergent, return `null` (display `—`).  
-5. **Archived Portfolio Rollups (Dollar-Weighted — Never Simple-Averaged):** $$\text{PortfolioROC}_{\text{arch}} = \frac{\sum_{c \in \text{scopedArchived}} \text{P\&L}_{c,\text{realized}}}{\sum_{c \in \text{scopedArchived}} \text{Capital}_{c,\text{leap}}}$$
+Worthless expiration has zero settlement proceeds. For standard exercise or assignment, retire the options and book the corresponding shares and strike cash once. Under the proposed management reporting convention, recognize option premium on retirement, track resulting shares at strike and include subsequent stock cash and marks. Reconcile against the broker's combined cash and quantities. Treat unresolved settlements as incomplete. Tax-lot accounting is outside this report.
 
-   * **Portfolio XIRR:** Solve XIRR over the union of dated cash flows $(C{F}_{i},{t}_{i})$ across all campaigns in `scopedArchived`.  
-   * **Portfolio CAGR (Capital-Weighted Span):** Let $\bar{D} = \frac{\sum_c \text{Capital}_{c,\text{leap}} \cdot D_c}{\sum_c \text{Capital}_{c,\text{leap}}}$; apply the Campaign CAGR formula to $(\text{PortfolioROC}_{\text{arch}}, \bar{D})$.
+**Settlement example.** A $135 call bought for $11 and a $150 call sold for $2 are paired once. Short assignment creates −100 shares and +$15,000. A recorded long exercise creates +100 shares and −$13,500. With $900 net opening debit, the flat campaign realizes $600 before fees. Never assume exercise from assignment alone.
 
-### 6.4 Core SQLite Tables
+### 6.2 Group basis, risk and screening
 
-* `portfolios(id, name, broker_account, notes, created_at)`  
-* `campaigns(id, portfolio_id, underlying, label, status, leap_strike, leap_expiry, harvest_target_pct, trigger_text, opened_at, closed_at)`  
-* `legs(id, campaign_id, side, occ_symbol, strike, expiry, opened_qty, open_qty, entry_price, source)`  
-* `fills(id, portfolio_id, campaign_id, order_no, occ_symbol, action, qty, price, cash_total, fill_date, dedupe_hash, source)`  
-* `journal_entries(id, campaign_id, entry_date, text, created_at)`  
-* `quote_cache(occ_symbol, mark, delta, theta, underlying_price, sma20, sma50, sma200, updated_at)`
+For a group of Q long contracts with opening debit per share P, long strike K and cumulative allocated realized short P&L R in dollars:
 
----
+- Adjusted basis B = P − R / (Q × M). Update on each realized short close, including losses, partial closes and the closing side of a roll. Snapshot each step. Split prior costs and R proportionally **before** changing group quantity. Keep siblings' per-share history unchanged. A new lot starts with its own debit and zero R.
+- Strike threshold = K + B. Minimum listed strike is the lowest available strike at or above that threshold. Show the unrounded threshold when no chain is available and label a minimum from partial inputs as the lowest supplied qualifying strike. An open short's credit cannot lower it. If thresholds differ, show a range and individual values.
+- Campaign basis and entry = respective quantity-weighted averages over open long groups. Active capital = sum of P × Q × M. Concentration = campaign capital / scoped active capital. Zero denominator gives N/A.
+- Initial extrinsic per share E = max(P − max(entry spot − K, 0), 0). Current extrinsic = max(long mark − max(current spot − K, 0), 0). Extrinsic paid = R / (E × Q × M). Use the ratio of summed numerators to summed original extrinsic dollars across eligible open groups. Flag excluded groups. Zero or missing denominator gives N/A. Allow negative and above-100% results.
+- Store entry spot per purchase. Prefer execution-time spot in the imported trade file, then nearest same-session observation in an imported market CSV, then imported same-day close. Otherwise show unavailable and permit later CSV enrichment. Save observation time and source, label estimates and preserve through refreshes. Missing spot only disables dependent metrics.
+- Net daily theta = sum of signed open contracts × M × quoted theta per share per day, normalized to a long option. Reverse the sign for shorts exactly once. Stock contributes zero. Display separate long and short sums. Flag missing inputs and incomplete aggregates.
+- Spot return = current spot / entry spot − 1. For each of 20, 50 and 200 completed trading sessions compare current spot with the mean of closing prices. Equality counts as above. Insufficient history gives N/A.
+- Midpoint = (bid + ask) / 2. Relative spread = (ask − bid) / midpoint. Gross 30-day yield = premium / original long price × 30 / DTE. Show as percentages. Use the actual group's original gross price for screening. Never substitute adjusted basis. Reject nonpositive divisors.
 
-## 7\. End-to-End Acceptance Tests (Natural Language)
+### 6.3 Short and diagonal targets
 
-1. **Consolidated Queue Grouping:** Given `All Portfolios` is selected, the Daily Decision Queue displays collapsible portfolio headers with campaign counts, action badges, and capital totals; collapsing a header hides its campaign cards until expanded.  
-2. **Portfolio Scoping Across Views:** Switching from `All Portfolios` to `Core Sectors (TT Main)` filters Active Campaigns, Capital & Risk, and Historical to that basket and updates the Scope strip.  
-3. **Queue Filtering & Selection:** Clicking `Action` or `No Short` narrows the queue; clicking any campaign updates the Decision Inspector header, KPIs, MA strip, legs table, trigger, and journal.  
-4. **Contingency Trigger Persistence:** Editing the Contingency Trigger textarea updates the preview snippet in the queue card and persists across view switches.  
-5. **Decision Log Entry:** Submitting a note in the Decision Log prepends a dated entry to the active campaign and displays a confirmation toast.  
-6. **Harvest Reference Visibility Rules:** For a campaign with an active short leg, Harvest Reference is off by default and toggles to show the floor-profit target; for a campaign with no short leg, it displays `N/A without active short leg` with no toggle button.  
-7. **Capital & Risk Drill-Down:** Capital & Risk excludes archived P\&L; clicking a row switches to Active Campaigns with that campaign selected.  
-8. **Historical XIRR / CAGR Toggle:** Historical shows Archived Realized P\&L and Closed Campaigns (no LEAP basis sum); toggling `XIRR` / `CAGR` switches the column header and values.  
-9. **New Ticker CSV Staging & Commit:** Opening Import CSV, selecting `New Ticker (XLK)`, and committing creates an `XLK` campaign in the target portfolio, skips the duplicate `XLI` row, focuses `XLK`, and shows a toast.  
-10. **Duplicate Re-Upload Idempotency:** Re-opening Import CSV with the same payload marks all previously committed rows as `Duplicate (Skipped)` and commits `0` new rows.  
-11. **Multi-Campaign Disambiguation:** When `Attach Short (XLE)` is staged against a portfolio with multiple `XLE` campaigns, a secondary campaign picker appears so the user can select the target campaign.  
-12. **Create New Portfolio Basket:** Submitting the `+` modal creates the basket, selects it in the switcher and CSV import target, and shows an empty-state prompt until trades are imported.
+Let S be the current short opening premium per share before fees. Default short profit fraction f = 0.50. Indicative GTC buyback debit = S × (1 − f). Gross target profit = S × f × Q × M. Compare the observed ask to the debit. Use net fills for accounting. This gross-price convention is a proposed default pending confirmation against an actual GTC.
+
+For each covered group use the short's fee-adjusted opening credit per share C and strike J. The global harvest fraction h defaults to 0.65 with a campaign override. Record the effective fraction and inputs at exit.
+
+| Metric | Formula per share |
+| --- | --- |
+| Net diagonal debit D | B − C |
+| Reference Profit F | (J − K) − D |
+| Harvest profit target | h × F |
+| Indicative GTC closing credit | D + h × F |
+| Estimated group P&L at quoted exit | long bid − short ask − D |
+
+Multiply per-share profit by Q × M for dollars. Reference Profit is a benchmark and carries no guarantee. Prior realized short gains are already included in D. Exclude future closing fees from the indicative limit and label it. Round minimum credits upward and maximum debits downward to valid ticks when known. Suppress invalid limits and flag unknown tick rules. Show a harvest review when a fresh, time-aligned long bid minus short ask meets the credit target. This conservative estimate does not establish an executable spread or a fill. Disable harvesting for no short, F ≤ 0, nonpositive target credit or unresolved coverage. For stale data show calculated limits only, without a current crossing signal.
+
+### 6.4 Historical returns
+
+Use trade dates in the exchange calendar. Holding days = max(1, close date − open date) on calendar dates, independent of time of day and DST. Warn for closed legs held fewer than 14 days.
+
+- Leg ROC = realized leg P&L / original long debit backing the closed quantity. Linear annualized ROC = ROC × 365 / holding days.
+- Campaign capital for historical returns is total original long debit across purchases, retained after exit. Campaign ROC = total realized P&L / that capital. CAGR = (1 + ROC)^(365 / holding days) − 1 for positive growth factors. Otherwise show linear annualized ROC separately and mark CAGR unavailable.
+- Archived scope ROC uses summed realized P&L divided by summed original debit. Apply the same CAGR formula using capital-weighted mean holding days and label it a weighted estimate.
+- XIRR solves Σ CFᵢ / (1 + r)^((dateᵢ − date₀)/365) = 0 for dated net fills. Use the union of eligible archived flows for scope XIRR. Never average campaign rates. No fabricated dates or returns for incomplete opening balances. Show eligible counts and label incomplete totals.
+
+### 6.5 Reference examples for tests
+
+| Scenario | Expected result |
+| --- | --- |
+| XLI mockup, 3 identical longs at $11.13, R = $576, strikes $135/$146, spot $143.84 → $141.20, marks $9.45/$1.18, short sold at $2.10 | B = $9.21, threshold $144.21, open long −$504, open short +$276, net +$348, extrinsic paid 83.84%, remaining $3.25, F = $3.89/share, raw target credit $9.6385 |
+| Five longs purchased at $10, split 2/2/1, realized shorts $300/$100/$0 | Group bases $8.50/$9.50/$10.00, weighted $9.20. Exit first pair and remaining average becomes $9.6667, with siblings unchanged. |
+| Three $11 longs, $300 realized, then two new $9.50 longs | Weighted entry $10.40 and basis $9.80. Group bases $10 and $9.50. |
+| One short sold for $200, repurchased for $80 and replaced for $150 | $120 realized, $70 roll cash. Only $120 reduces basis. |
+| Three $135/$150 pairs, B = $9, C = S = $2, h = 65% | D = $7, F = $8, reference $2,400, target $1,560, exit credit $12.20 and separate short debit $1.00. |
+| One $20 long, $0.45/$0.55 short quote, 30 DTE | $0.50 midpoint, 20% spread, 2.5% midpoint yield, 2.25% bid yield, execution warning. |
+
+## 7. Acceptance tests
+
+Tests 1–12 retain the original workflow numbering with updated behavior. Tests 13–24 cover the additional release requirements.
+
+1. **Grouping.** Collapse a basket within an account and verify counts, capital and action totals stay correct.
+2. **Scope.** Switch all → account → basket across all views. No hidden selection or totals leak from another scope.
+3. **Selection.** All, Action and No Short filter correctly, including partial coverage. Selecting a row loads its groups and journal.
+4. **Contingency.** Save text, reload, simulate a failed save and retry without losing edits.
+5. **Journal.** Append two notes, reload and verify newest first and no duplicates.
+6. **Harvest.** Verify the $12.20 example, trigger only at the threshold with fresh data, and show N/A on an uncovered sibling.
+7. **Risk.** Exclude archived earnings, verify net theta and coverage, drill into the same campaign.
+8. **History.** Switch XIRR/CAGR for rows and totals. Verify closed count, linked timeline, exclusions and the 13/14-day boundary.
+9. **Import.** Stage a new XLK row with a previously imported XLI execution. Commit only XLK and focus it.
+10. **Replay.** Repeat in the same and another basket of the same account. Zero new positions. An independent account may reuse the execution ID.
+11. **Disambiguation.** Pick the correct XLE campaign and contract groups. Reject over-allocation or stale matches.
+12. **Creation.** Add an account and basket, auto-select it and show an empty state.
+13. **Lots.** Verify all §6.5 examples, including closing one group, splitting a partially closed short and preserving unaffected bases.
+14. **Rolls.** Link a long successor, preserve independent returns and reconcile cumulative P&L. A short roll realizes only the old leg.
+15. **Lifecycle.** Verify worthless expiry, exercise, assignment, stock settlement and final archive. Route adjusted contracts to review.
+16. **Migration.** Reconcile an opening-balance CSV against late history. Replay a corrected file and overlapping exports from different formats without double-counting.
+17. **Waiting.** Verify independent dates, early recovery, review on day 14, reschedule and clear on coverage.
+18. **Screen.** Exercise all threshold boundaries, overrides, missing inputs, stale quotes and the midpoint warning.
+19. **Triggers.** Evaluate price, date, DTE, delta, SMA and P&L rules. Verify snooze, reset, dismissal and duplicate suppression.
+20. **Manual alerts.** Copy an exact condition, mark it set externally, change the position and verify a review prompt. Verify no broker connection or order action occurs.
+21. **Snapshots.** Import marks, Greeks, candidates and daily closes by CSV. Verify entry spot precedence, historical immutability, net theta signs and stale states. Reopen after a review date and verify overdue reminders without inferred price crossings.
+22. **Exports.** Parse CSV and XLSX, reconcile scoped rows and totals, preserve units and guard against spreadsheet formulas in text.
+23. **Isolation.** Reject unauthorized reads, writes, downloads and ledger changes. Verify mobile navigation and keyboard access.
+24. **Recovery.** Restore the scheduled backup into an empty database, reconcile accounts, open positions, journal, rules and local alert history.
+25. **Standalone lifecycle.** From an empty database with external access disabled and no credentials or seeds, import the initial LEAP and short by CSV. Accept generated defaults using clicks alone. Verify basis and both limits without quotes. Import quotes and candidates, screen, then import roll and exit files, reload and export. Verify arithmetic and zero outbound provider calls.
+26. **Broker portability.** Import equivalent histories in separate Tastytrade and Schwab accounts using a native Tastytrade CSV and a neutral CSV respectively. Compare group metrics and verify isolation. Repeat the neutral path without broker readers. No Schwab-specific CSV assumed.
+27. **No rekeying.** Use an unmodified supported export from the first trade through overlapping updates. No typed values, edited files or mandatory journal notes. Reject direct financial writes and attempts to change staged amounts. Resolve an ambiguous match by selection. Missing facts require a supplemental CSV, with no fabricated values.
