@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>PMCC Desk · Interactive prototype</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0d11;--box:#13161c;--hi:#1c2028;--line:#292e37;--light:#a3acbc;--green:#50e2b0;--red:#ff8591;--gold:#f6bd68;--blue:#86bbff;--mono:'SFMono-Regular','Menlo','Consolas',monospace}
+*{box-sizing:border-box}
+body{margin:0;color:#f1f4fa;background:var(--bg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{color:inherit;font:inherit;max-width:100%}
+button,select,summary{cursor:pointer}
+button,summary{font-weight:550}
+button{border:0;background:none;padding:0;transition:background .14s,color .14s}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+button:disabled{opacity:.42;cursor:default}
+select,input,textarea{border:1px solid #343b46;background:#101319;border-radius:7px;padding:10px}
+textarea{width:100%;resize:vertical;min-height:85px}
+label{display:grid;gap:7px;font-weight:500;font-size:13px}
+h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.8px;line-height:1.2;font-weight:650}h2{font-size:17px;font-weight:620;letter-spacing:-.3px}h3{font-size:14px;font-weight:600}p{color:var(--light);line-height:1.6}
+svg{display:block;flex-shrink:0}
+.wrap{max-width:1540px;margin:auto;padding:0 clamp(18px,3vw,54px)}
+.row,.btn,.icon,nav,.brand,.tag,.seg,.tab,.scope{display:flex;align-items:center;gap:9px}
+.spread{justify-content:space-between}.end{justify-content:flex-end}.wraprow{flex-wrap:wrap}.grow{flex:1;min-width:0}.stack{display:grid;gap:16px}.col{display:flex;flex-direction:column;gap:4px}.right{text-align:right}
+.mono,td,.price{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.45px}.sm{font-size:12px}.xs{font-size:11px}.muted,small{color:var(--light)}small{font-size:12px}.green{color:var(--green)}.red{color:var(--red)}.gold{color:var(--gold)}.blue{color:var(--blue)}
+header{border-bottom:1px solid var(--line);background:#101217}
+.bar{min-height:68px;gap:clamp(20px,3vw,52px)}
+.brand{font-size:19px;letter-spacing:-.65px;font-weight:660;white-space:nowrap}
+nav{gap:clamp(16px,2vw,36px);align-self:stretch}nav button,.tab button{display:flex;align-items:center;color:var(--light);font-size:13px;gap:8px;white-space:nowrap;height:100%;border-bottom:2px solid transparent;padding:2px 0 0}
+nav button.on,.tab button.on{color:var(--green);border-color:var(--green)}
+nav button:hover,.tab button:hover,.icon:hover,.plain:hover{color:white}
+.btn,.icon,.scope{justify-content:center;border:1px solid #333944;background:#1a1e26;color:#e8ecf4;border-radius:8px;padding:0 14px;height:36px;white-space:nowrap;font-size:13px}
+.btn:hover,.icon:hover,.scope:hover,.seg button:hover,.plain:hover{background:#282e38}
+.btn.primary{background:var(--green);color:#09261f;border-color:transparent;font-weight:650}.btn.primary:hover{background:#79ebc5}
+.icon{width:34px;padding:0;height:34px;background:transparent;border-color:transparent;color:var(--light);flex-shrink:0}
+.scope{position:relative;gap:10px;background:transparent}
+.scope select{position:absolute;opacity:0;inset:0;width:100%;height:100%}.scope:focus-within{outline:2px solid var(--green)}
+.scope span{max-width:142px;overflow:hidden;text-overflow:ellipsis}
+.heading{padding:26px 0 22px;gap:16px}
+.demo,.label{font-size:12px;color:var(--light);font-weight:500}.demo{border-radius:5px;padding:3px 8px;background:#1c2029;border:1px solid var(--line)}
+.panel{border:1px solid var(--line);background:var(--box);border-radius:13px;min-width:0}
+.layout{display:grid;grid-template-columns:clamp(310px,26.5vw,390px) minmax(0,1fr);gap:20px;align-items:start}
+.inset{padding:20px 22px}.sep{border-top:1px solid var(--line)}
+.qtop{padding:18px 16px 16px}.qtop h2{font-size:16px}
+.seg{background:#0c0f14;border:1px solid #272c34;border-radius:8px;padding:3px;gap:3px}
+.seg button{color:var(--light);font-size:12px;padding:5px 11px;flex:1;border-radius:5px;white-space:nowrap}
+.seg button.on{color:#fff;background:#2a303b;box-shadow:0 1px 3px #0004}
+.qtop .seg{margin-top:14px}.qtop .seg button{padding:6px 4px}
+.seg button i{font-size:11px;font-style:normal;margin-left:4px;color:#b7c0d0}
+.qbody{padding:0 10px 10px}
+.group{width:100%;font-size:12px;color:#ccd2dd;padding:14px 6px 9px;text-align:left}
+.group small{display:block;font-size:11px;font-weight:400}
+.group svg{transition:transform .2s}.fold svg{transform:rotate(-90deg)}
+.qitem{position:relative;display:grid;grid-template-columns:1fr 70px auto;align-items:center;gap:8px;width:100%;margin-top:4px;padding:13px 12px 12px;border-radius:9px;border:1px solid transparent;text-align:left}
+.qitem:hover{background:#1b2028}.qitem.selected{background:linear-gradient(110deg,#15302c,#132323);border-color:#307b68}
+.qitem b{letter-spacing:.15px;font-size:15px}.qitem small{display:block;margin-top:4px;font-weight:450;font-size:11px}
+.qitem .mono{font-size:14px}.qitem .state{font-size:11px;display:flex;align-items:center;gap:5px;justify-content:flex-end;margin-top:4px;white-space:nowrap}
+.dot,.tag:before,.state:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+.tag{border-radius:20px;gap:6px;padding:4px 9px;background:#292f38;font-size:11px;text-align:center;white-space:nowrap;font-weight:600;display:inline-flex}
+.tag.gold{background:#382c1d}.tag.green{background:#15332a}.tag.blue{background:#1b2b40}.tag.red{background:#40212b}
+.queuefoot{padding:13px 17px;font-size:12px}.summary{padding:21px 23px}
+.symbol{background:#213a36;color:var(--green);display:grid;place-items:center;width:48px;height:48px;border-radius:12px;border:1px solid #284e44;flex-shrink:0}
+.hero{gap:14px}.hero h2{font-size:23px;line-height:1.25;letter-spacing:-.65px}.pnl{font-size:23px;font-weight:550;line-height:1.3;letter-spacing:-1px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:21px;border-top:1px solid var(--line);padding-top:18px}
+.metric{padding-left:clamp(12px,1.8vw,30px);border-left:1px solid var(--line);display:grid;align-content:start;gap:4px}
+.metric:first-child{padding-left:0;border:0}
+.metric .price{font-size:clamp(18px,1.52vw,23px);font-weight:550;letter-spacing:-.9px}.metric small{font-size:11.5px}
+.track{width:85%;height:5px;background:#2a3039;overflow:hidden;border-radius:5px;margin:6px 0}
+.track i{height:100%;display:block;background:var(--green);border-radius:9px}
+.chart{padding:19px 22px 10px}.chart .price{font-weight:600;font-size:18px}.legend{display:flex;flex-wrap:wrap;gap:17px;margin:10px 0 4px}
+.legend button{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:450;color:var(--light)}.legend .mono{color:#dadfe8}.legend .dot{width:14px;height:2px;border-radius:2px}
+.plot{position:relative;margin-top:6px;height:clamp(165px,21vh,232px)}
+.plot svg{overflow:visible}.tip{position:absolute;display:none;color:#eee;font-size:12px;padding:6px 10px;background:#202630;border:1px solid #48505d;border-radius:6px;pointer-events:none;white-space:nowrap;top:4px}
+.tab{padding:0 21px;gap:23px;border-bottom:1px solid var(--line);height:50px;overflow-x:auto}.tab button{font-size:13px}
+.tab .num{padding:1px 6px;background:#242a33;border-radius:5px;font-size:11px}
+.tablewrap{overflow-x:auto}table{border-collapse:collapse;width:100%;text-align:right;font-size:13px;white-space:nowrap}
+th,td{padding:14px 13px;border-bottom:1px solid var(--line)}
+th{font-size:11.5px;background:#161a21;color:var(--light);font-weight:500;padding-top:11px;padding-bottom:11px}
+tr:last-child td{border-bottom:none}th:first-child,td:first-child{padding-left:21px;text-align:left}th:last-child,td:last-child{padding-right:21px}
+td:first-child,.sans{font-family:inherit;letter-spacing:0}
+td small{font-size:11px;display:block;letter-spacing:0;margin-top:3px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+td button{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+tr.pick{cursor:pointer}tr.pick:hover{background:#1b2029}
+.textbtn{color:var(--green);display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap}.textbtn:hover{text-decoration:underline}
+.tight{font-size:12px;height:30px;padding:0 10px;border-radius:6px}.space{margin-top:15px}
+.box{padding:16px;border-radius:9px;background:#0f1218;border:1px solid var(--line)}.box p,.inset p{font-size:13px}.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.note{font-size:12px;line-height:1.6;padding:12px 14px;border:1px solid #394453;background:#1a222f;border-radius:8px;color:#c2d2ea}
+footer{color:#828b99;font-size:12px;padding:21px 0 26px}
+dialog{padding:0;position:fixed;inset:0 0 0 auto;width:min(575px,100vw);max-width:100%;background:var(--box);max-height:100%;height:100%;margin:0;border:none;border-left:1px solid #363d47;color:inherit;box-shadow:-20px 0 50px #0004}
+dialog::backdrop{background:#01020599;backdrop-filter:blur(3px)}
+dialog[open]{display:flex;flex-direction:column}
+body:has(dialog[open]){overflow:hidden}
+.dhead,.dbody,.dfoot{padding:20px 24px}.dhead{border-bottom:1px solid var(--line)}.dfoot{border-top:1px solid var(--line)}.dbody{overflow:auto;flex:1}.dbody p{font-size:13px}.dbody .stack{gap:18px}
+#toast{position:fixed;z-index:100;bottom:26px;left:50%;transform:translateX(-50%);background:#173a30;padding:12px 18px;color:#c4ffeb;border:1px solid #357c69;box-shadow:0 4px 24px #0006;border-radius:9px;font-size:13px}
+#toast:empty{display:none}.drop{border:1.5px dashed #485768;padding:24px 14px;text-align:center;border-radius:10px;display:grid;justify-items:center;gap:9px;background:#11151c;cursor:pointer}.drop:hover,.drag{border-color:var(--green);background:#132822}
+.empty{text-align:center;padding:46px 18px;display:grid;justify-items:center;gap:14px}
+details summary{padding:15px 20px;display:flex;align-items:center;gap:10px}summary::-webkit-details-marker{display:none}details[open] summary svg{transform:rotate(90deg)}
+.mobile{display:none}.nowrap{white-space:nowrap}
+@media(max-width:1160px){.bar{gap:22px}nav button svg{display:none}.scope span{max-width:110px}.bar .scope{padding:0 10px}.wrap{padding:0 20px}.layout{gap:14px}.qitem{grid-template-columns:1fr 56px auto}.qitem svg{max-width:56px}.metric small{font-size:11px}.metric{padding-left:12px}.summary,.chart{padding-left:16px;padding-right:16px}}
+@media(max-width:1000px){.bar{flex-wrap:wrap;gap:0;min-height:0;padding-top:12px}nav{order:3;width:100%;height:45px;gap:26px}nav button svg{display:block}.layout{grid-template-columns:275px minmax(0,1fr)}.qitem svg{display:none}.qitem{grid-template-columns:1fr auto}.grid2,.metrics{grid-template-columns:1fr 1fr;row-gap:17px}.metric:nth-child(3){border:0;padding:0}.hero .symbol{display:none}.hero{gap:6px}.qbody{padding:0 6px 8px}.tab{gap:16px}.pnl{font-size:20px}.chart .seg button{padding:4px 8px}.heading{padding:19px 0}.metric:nth-child(2n){padding-left:18px}}
+@media(max-width:760px){.wrap{padding:0 13px}.bar{padding-top:12px}.brand{font-size:16px;gap:5px}.brand svg{width:25px}.bar .btn{padding:0 9px;font-size:12px}.bar .row{gap:5px}.bar .scope{width:34px;padding:0}.scope span,.scope svg:last-of-type,nav svg,.heading .date,.wide{display:none!important}.scope select{width:100%}nav{justify-content:space-between;gap:10px}nav button{font-size:12px}.layout{display:block}.mobile{display:flex}.mobhide{display:none!important}.queuefoot{padding:12px}.qitem{grid-template-columns:1fr 74px auto}.qitem svg{display:block;max-width:74px}.qbody{padding:0 9px 10px}.hero .tag{display:none}.hero h2{font-size:21px}.hero .muted{font-size:11px}.heading h1{font-size:21px}.heading{gap:8px;flex-wrap:wrap}.heading .demo{font-size:10px}.heading .btn{width:32px;padding:0;height:32px}.legend{gap:10px}.legend button{font-size:10px}.chart .price{font-size:15px}.plot{height:175px}.stack{gap:12px}.inset,.summary{padding:16px}.tab{padding:0 14px}.dhead,.dbody,.dfoot{padding:16px}.chart .row{flex-wrap:wrap}.chart{padding:14px 12px 7px}.dfoot{flex-wrap:wrap}.grid2{grid-template-columns:1fr}.pnl{font-size:19px}.panel{border-radius:10px}.metric .price{font-size:18px}.hero small{font-size:11px}.metric .label{font-size:11.5px}.metric{padding-right:3px}.metrics{margin-top:16px;padding-top:14px}footer{font-size:11px}}
+.reason{font-size:12px;padding:11px 21px;background:#ffffff03;border-top:1px solid var(--line);line-height:1.5;border-radius:0 0 13px 13px}.reason .textbtn{color:inherit}
+@media(max-width:760px){.reason{padding:11px 16px;flex-wrap:wrap}.tab{gap:13px}.tab button{font-size:12px}.tab .num{display:none}.chart .price{font-size:14px}.heading .date{display:none}.bar .scope{position:relative}.legend{gap:8px}.legend button{gap:4px}.qitem{padding:13px 10px}.mobilewide{display:block;color:#a3acbc;font-size:11px}}
+</style></head><body>
+<header><div class="wrap bar row" id="bar"></div></header>
+<main class="wrap" id="app"></main>
+<dialog id="dialog" aria-labelledby="dt"></dialog><div id="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id),dialog=$('dialog')
+const icons={portfolio:'M3 7h18v13H3zM9 7V4h6v3M3 12h18m-10 0v2h2v-2',up:'M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6',down:'M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5',chev:'m6 9 6 6 6-6',arrow:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',add:'M12 4v16M4 12h16',chart:'M3 3v17h18M6 14l5-6 4 3 6-7',pie:'M10 3a9 9 0 1 0 11 11H10zM14 2v8h8a9 9 0 0 0-8-8',history:'M3 10A9 9 0 1 1 5 18M3 5v5h5m4-3v6l3 2',gear:'M3 6h4m4 0h10M3 18h11m4 0h3M9 3v6m7 6v6M3 12h9m4 0h5m-7-3v6',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',factory:'M3 21V9l6 4V9l6 4 1-10h3l2 18zM7 17h1m3 0h1m3 0h1',copy:'M8 8h12v13H8zM4 16H3V3h12v1',back:'M20 12H4m6-6-6 6 6 6'}
+const icon=(id,n=16)=>`<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[id]}"/></svg>`
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const money=(v,d=2)=>(v<0?'−':'')+'$'+Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}),signed=(v,d=0)=>v==null?'—':(v>0?'+':'')+money(v,d),color=v=>v==null?'muted':v<0?'red':'green',sum=(a,f)=>a.reduce((s,x)=>s+f(x),0),btn=(s,a,c='btn')=>`<button class="${c}" onclick="${a}">${s}</button>`,ib=(i,a,label)=>`<button class="icon" title="${label}" aria-label="${label}" onclick="${a}">${icon(i,18)}</button>`,tag=(s,c='muted')=>`<span class="tag ${c}">${s}</span>`
+const basket=['Core Sectors','Growth','Long Term'],acct=['Tastytrade','Tastytrade','Schwab']
+const data=[['XLI','Industrials',0,135,10,143.84,141.20,9.45,[[2,300,146,2.10,1,.15],[2,100,150,1.6,.82,.09],[1,0]],'Check GTC','gold'],['XLE','Energy',0,80,13,90,98.60,20.2,[[3,600,95,1.9,4.12,.12]],'Harvest','green'],['XLV','Health care',0,135,15.4,147,141.2,10.2,[[2,312]],'Waiting','blue'],['XLF','Financials',0,40,9.2,47,48.68,10,[[4,192,52,.72,.54,.06]],'Hold','muted'],['QQQ','Nasdaq 100',1,520,91,595,612,101.35,[[1,620,630,8.4,6.2,.23]],'Hold','muted'],['SMH','Semiconductors',1,250,42,279,264.90,30,[[2,480]],'Reassess','gold'],['IWM','Small caps',2,200,31,225,229,36,[[2,276,240,2.2,1.84,.09]],'Hold','muted']]
+const all=data.map(([t,name,b,k,p,entry,spot,m,g,state,hue],i)=>{let q=sum(g,x=>x[0]),r=sum(g,x=>x[1]),short=sum(g,x=>x[2]?x[0]:0),pnl=Math.round(r+(m-p)*q*100+sum(g,x=>x[2]?x[0]*(x[3]-x[4])*100:0)),theta=Math.round(sum(g,x=>(x[5]||0)*x[0]*100)-4*q)
+return {i,t,name,b,k,p,entry,spot,m,g,state,hue,q,r,short,pnl,theta,cap:p*q*100,basis:p-r/q/100,paid:r/q/100/Math.max(.01,p-entry+k),notes:[['Dec 22','Reviewed coverage and updated short-call targets.']],rules:[],note:'',wait:state=='Waiting'?'2027-01-08':''}})
+let scope='all',view=0,filter=0,sel=0,range=1,tab=0,mobile=false,metric=0,fold={},hidden=[],harvest=65,take=50,review=14
+const titles=['Active Campaigns','Capital & Risk','Historical'],match=x=>scope=='all'||scope==String(x.b)||scope==acct[x.b],action=x=>x.rules.some(r=>r.state.startsWith("Met"))||['Check GTC','Harvest','Reassess'].includes(x.state),rows=()=>all.filter(match),current=()=>all[sel]
+function change(v){view=v;mobile=false;filter=0;tab=0;render();window.scrollTo(0,0)}
+function choose(i){sel=i;tab=0;view=0;mobile=true;render();if(innerWidth<761)scrollTo(0,0)}
+function scopeOptions(){return [['all','All portfolios'],...[...new Set(acct)].flatMap(a=>[[a,a+' · All'],...basket.map((b,i)=>[String(i),'　'+b]).filter(([i])=>acct[i]==a)])]}
+function render(){
+let opts=scopeOptions(),list=rows(),chosen=opts.find(o=>o[0]==scope)[1]
+$('bar').innerHTML=`<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32"><path fill="#50e2b0" d="M1 26 7 12h6L7 26zm9 0L19 5h6l-9 21zm9 0 6-14h6l-6 14z"/></svg>PMCC Desk</div><nav>${titles.map((t,i)=>btn(icon(['chart','pie','history'][i])+t,'change('+i+')',view==i?'on':'')).join('')}</nav><div class="row grow end"><div class="scope">${icon('portfolio')}<span>${esc(chosen)}</span>${icon('chev',13)}<select aria-label="Portfolio scope" onchange="scope=this.value;change(view)">${opts.map(([v,t])=>`<option value="${esc(v)}" ${v==scope?'selected':''}>${esc(t)}</option>`).join('')}</select></div>${btn(icon('up')+'Import CSV','imports()','btn primary')}${ib('gear','settings()','Desk settings')}</div>`
+$('app').innerHTML=`<div class="row heading"><h1>${titles[view]}</h1><span class="demo">Demo data</span><div class="row muted sm grow end"><span class="row date">${icon('clock',14)}CSV snapshot · Dec 30, 2026 · 3:45 PM ET</span></div>${btn(icon('down')+'<span class="wide">Export</span>','exportsMenu()')}</div>${view===0?active(list):view===1?risk(list):historyView()}<footer class="row spread"><span>Interactive preview · Changes reset on refresh</span>${btn('Reset demo','location.reload()','textbtn')}</footer>`
+if($('plot'))draw()
+}
+function series(x,n=132){let s=731+x.i*31,rand=()=>((s=s*16807%2147483647)/2147483647-.5),v=0
+let a=Array.from({length:332},(_,i)=>{v=.92*v+rand()*.012;return x.spot*(1+.014*Math.sin(i/12)+.008*Math.cos(i/4.5)+v+.00037*(i-300))})
+let offset=x.spot-a.at(-1);return a.map((v,i)=>v+offset*Math.pow(i/331,18)).slice(-n)}
+function spark(x){let a=series(x,38),lo=Math.min(...a),hi=Math.max(...a),d=a.map((v,i)=>(i?'L':'M')+i*1.9+' '+(28-(v-lo)/(hi-lo)*23)).join(' ');return `<svg class="${color(x.pnl)}" width="72" height="32" viewBox="0 0 72 32"><path d="${d}" stroke="currentColor" stroke-width="1.45" fill="none"/></svg>`}
+function active(list){
+let counts=[list.length,list.filter(action).length,list.filter(x=>x.short<x.q).length],shown=list.filter(x=>[true,action(x),x.short<x.q][filter])
+if(!shown.includes(current())&&shown.length)sel=shown[0].i
+let groups=basket.map((b,i)=>{let a=shown.filter(x=>x.b==i),full=list.filter(x=>x.b==i);if(!a.length)return ''
+return `<button class="row group ${fold[i]?'fold':''}" onclick="fold[${i}]=!fold[${i}];render()">${icon('chev',14)}<span class="grow">${esc(b)} · ${a.length}${filter?'/'+full.length:''}<small>${esc(acct[i])} · ${full.filter(action).length} action${full.filter(action).length===1?"":"s"}</small></span><span class="mono muted">${money(sum(full,x=>x.cap),0)}</span></button>${fold[i]?'':a.map(x=>btn(`<div><b>${x.t}</b><small>${x.short}/${x.q} covered</small></div>${x.unknown?"<span></span>":spark(x)}<div class="right"><div class="mono ${color(x.pnl)}">${signed(x.pnl)}</div><span class="state ${x.hue}">${x.state}</span></div>`,'choose('+x.i+')','qitem '+(sel===x.i?'selected':''))).join('')}`}).join('')
+return `<div class="layout"><aside class="panel ${mobile?'mobhide':''}"><div class="qtop"><div class="row spread"><h2>Decision queue</h2>${btn(icon('add',14)+' Basket','newBasket()','textbtn')}</div><div class="seg">${['All','Action','No short'].map((v,i)=>btn(v+'<i>'+counts[i]+'</i>','filter='+i+';tab=0;render()',filter==i?'on':'')).join('')}</div></div><div class="qbody sep">${groups||'<p class="inset">No campaigns match.</p>'}</div><div class="row queuefoot sep spread muted">Active capital <b class="mono">${money(sum(list,x=>x.cap),0)}</b></div></aside><section class="stack ${mobile?'':'mobhide'}">${btn(icon('back')+'Decision queue','mobile=false;render()','mobile textbtn')}${shown.length?inspect(current()):'<div class="empty panel">No matching campaigns.'+btn('Show all','filter=0;render()')+btn('Import CSV','imports()')+'</div>'}</section></div>`
+}
+const kpi=(name,value,desc,c='')=>`<div class="metric"><span class="label">${name}</span><span class="price ${c}">${value}</span><small>${desc}</small></div>`
+function reason(x){
+let i=x.g.findIndex(g=>{let z=calc(x,g);return z.k&&(x.state=='Harvest'?x.m-.05-z.ask>=z.target:z.ask<=z.buy)})
+if(i>=0){let z=calc(x,x.g[i]),h=x.state=='Harvest';return `<div class="row spread reason ${x.hue}"><span>${h?'Exit estimate '+money(x.m-.05-z.ask)+' meets the '+money(z.target)+' harvest credit.':'$'+z.k+'C ask '+money(z.ask)+' meets your '+money(z.buy)+' buyback target. Verify the GTC fill.'}</span>${btn('Review '+icon('arrow',14),'group('+i+')','textbtn')}</div>`}
+if(x.short<x.q&&!x.unknown)return `<div class="row spread reason blue">${x.wait?'Waiting · Next review '+x.wait:'Uncovered contracts are due for review.'}${btn('Screen calls '+icon('arrow',14),'screenCalls('+(x.g.length-1)+')','textbtn')}</div>`
+return ''
+}
+function inspect(x){
+let have=x.short<x.q
+return `<div class="panel"><div class="summary"><div class="row hero"><div class="symbol">${icon('factory',26)}</div><div class="col grow"><div class="row"><h2>${x.t}</h2>${tag(x.state,x.hue)}<span class="sm muted">${x.short}/${x.q} covered</span></div><div class="muted sm">${x.name} · ${x.q} × $${x.k}C · Jun 17, 2027</div></div><div class="right"><small>Net campaign P&amp;L</small><div class="mono pnl ${color(x.pnl)}">${signed(x.pnl,2)}</div></div></div>
+<div class="metrics">${kpi('Adjusted basis',money(x.basis),'Entry '+money(x.p))}${kpi('Min short strike',money(x.k+x.p-x.g.at(-1)[1]/x.g.at(-1)[0]/100),have?'Uncovered group':x.g.length>1?'Last group':'Current group')}${kpi('Extrinsic paid',(x.paid*100).toFixed(1)+'%','<div class="track"><i style="width:'+Math.min(x.paid*100,100)+'%"></i></div>')}${kpi('Net theta / day',signed(x.theta),x.unknown?'No quote':signed(-4*x.q)+' long · '+signed(x.theta+4*x.q)+' short',color(x.theta))}</div></div>
+${reason(x)}</div>
+${x.unknown?'<div class="note">No market snapshot for this new campaign. P&amp;L, theta and screening need a matching CSV.</div>':`<div class="panel chart"><div class="row spread"><div class="row"><h3>Underlying</h3><span class="price">${money(x.spot)}</span><span class="sm ${color(x.spot-x.entry)}">${x.spot>=x.entry?'+':''}${((x.spot/x.entry-1)*100).toFixed(2)}% <span class="wide">since entry</span></span></div><div class="seg">${['1M','3M','6M'].map((v,i)=>btn(v,'range='+i+';render()',range==i?'on':'')).join('')}</div></div><div id="legend" class="legend"></div><div class="plot" id="plot"></div></div>`}
+<div class="panel" style="overflow:hidden"><div class="tab">${['Contract groups','Closed shorts','Journal','Triggers'].map((v,i)=>btn(v+(i==0?' <span class="num">'+x.g.length+'</span>':''),'tab='+i+';render()',tab==i?'on':'')).join('')}</div>${lower(x)}</div>`
+}
+const table=(head,body)=>'<div class="tablewrap"><table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>'
+const calc=(x,a)=>{let [q,r,k,s,m]=a,b=x.p-r/q/100,d=b-s,f=k-x.k-d;return {q,r,k,s,m,b,d,f,min:x.k+b,target:Math.ceil((d+harvest/100*f)*100-1e-8)/100,ask:m+.02,buy:Math.floor(s*(100-take)+1e-8)/100}}
+function lower(x){if(tab)return other(x);return table(['Position','Adj. basis','Min strike','Buyback','Exit credit',''],x.g.map((a,i)=>{let z=calc(x,a);return `<tr class="pick" onclick="${x.unknown?'imports()':'group('+i+')'}"><td><b>${z.q} × ${z.k?'$'+z.k+'C':'Uncovered'}</b><small>${z.k?(i?'Feb 19 · 51 DTE':'Jan 15 · 16 DTE'):'Available LEAP'}</small></td><td>${money(z.b)}</td><td>${money(z.min)}</td><td>${z.k?money(z.buy):'—'}<small>${z.k?'Ask '+money(z.ask):''}</small></td><td>${z.k?money(z.target):'—'}<small>${z.k?'Bid−ask '+money(x.m-.05-z.ask):''}</small></td><td>${z.k?btn('Details '+icon('arrow',13),'event.stopPropagation();group('+i+')','textbtn'):x.unknown?btn('Import CSV','event.stopPropagation();imports()','textbtn'):btn('Screen calls','event.stopPropagation();screenCalls('+i+')','btn tight')}</td></tr>`}).join(''))}
+function draw(){
+let el=$('plot');if(!el)return
+let x=current(),n=[22,65,130][range],a=series(x,332),s=a.slice(-n),w=el.clientWidth||600,h=el.clientHeight,width=w-63,H=h-31,colors=['#eeb866','#85a6ff','#b88cfb']
+let ma=[20,50,200].map(period=>s.map((_,i)=>{let j=a.length-n+i+1;return sum(a.slice(j-period,j),v=>v)/period}))
+$('legend').innerHTML=ma.map((m,i)=>btn(`<i class="dot" style="background:${colors[i]}"></i>${[20,50,200][i]} SMA <span class="mono">${money(m.at(-1))}</span>`,'hidden['+i+']=!hidden['+i+'];draw()','plain')).join('')
+;[...$('legend').children].forEach((b,i)=>b.style.opacity=hidden[i]?.35:1)
+let lo=Math.floor(Math.min(...s,...ma.flat())-.3),top=Math.ceil(Math.max(...s,...ma.flat())+.3),X=i=>i*width/(n-1)+1,Y=v=>6+(top-v)*H/(top-lo)
+let path=m=>m.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(' '),dates=[],d=new Date(2026,11,30)
+while(dates.length<n){if(d.getDay()%6)dates.unshift(d.toLocaleDateString('en-US',{month:'short',day:'numeric'}));d.setDate(d.getDate()-1)}
+let y=Y(s.at(-1)),l=`<defs><linearGradient id="fill" x2="0" y2="1"><stop stop-color="#36d6a4" stop-opacity=".25"/><stop offset="1" stop-color="#36d6a4" stop-opacity=".01"/></linearGradient></defs>`
+for(let i=0;i<5;i++){let v=lo+i*(top-lo)/4,b=Y(v);l+=`<path d="M0 ${b}H${width}" stroke="#2a3039" stroke-dasharray="3 4"/>`+(Math.abs(b-y)>12?`<text x="${width+9}" y="${b+4}">${v.toFixed(2)}</text>`:'')}
+for(let i=0;i<5;i++){let j=Math.round(i*(n-1)/4);l+=`<text x="${X(j)}" y="${h-4}" text-anchor="${i===0?'start':i==4?'end':'middle'}">${dates[j]}</text>`}
+l+=`<path d="${path(s)} L${width+1} ${H+6} H1 Z" fill="url(#fill)"/>`+ma.map((m,i)=>hidden[i]?'':`<path d="${path(m)}" fill="none" stroke="${colors[i]}" opacity=".88" stroke-width="1.4"/>`).join('')+`<path d="${path(s)}" stroke="#50e2b0" stroke-width="2.2" stroke-linejoin="round" fill="none"/><path d="M0 ${y}H${width}" stroke="#50e2b0" stroke-dasharray="3 5" opacity=".5"/><circle cx="${width}" cy="${y}" r="4" fill="#50e2b0"/><rect x="${width+6}" y="${y-10}" width="56" height="20" rx="4" fill="#50e2b0"/><text x="${width+34}" y="${y+4}" text-anchor="middle" fill="#092019" font-weight="700">${x.spot.toFixed(2)}</text><path id="cursor" stroke="#aaa" stroke-dasharray="2 3"/>`
+el.innerHTML=`<svg width="100%" height="100%" fill="#9ba5b6" font-size="11">${l}</svg><div class="tip" id="tip"></div>`
+el.onpointermove=e=>{let j=Math.max(0,Math.min(n-1,Math.round((e.clientX-el.getBoundingClientRect().left)/width*(n-1))));$('cursor').setAttribute('d','M'+X(j)+' 0V'+(H+6));$('tip').textContent=dates[j]+' · '+money(s[j]);$('tip').style.cssText='display:block;left:'+Math.max(0,Math.min(w-147,X(j)-69))+'px'}
+el.onpointerleave=()=>{$('tip').style.display='none';$('cursor').removeAttribute('d')}
+}
+window.onresize=draw;
+let timer
+function toast(s){$('toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',3000)}
+function closeD(){dialog.close()}
+function drawer(title,html,buttons=''){
+dialog.innerHTML=`<div class="dhead row spread"><h2 id="dt">${title}</h2>${ib('close','closeD()','Close')}</div><div class="dbody"><div class="stack">${html}</div></div><div class="dfoot row end">${btn(buttons?'Cancel':'Done','closeD()')}${buttons}</div>`
+if(!dialog.open)dialog.showModal()
+}
+dialog.onclick=e=>{if(e.target===dialog&&e.clientX<dialog.getBoundingClientRect().left)closeD()}
+function finish(s){closeD();render();toast(s)}
+function line(a,b,c=''){return `<div class="row spread"><span class="muted">${a}</span><span class="mono ${c}">${b}</span></div>`}
+function group(i){
+let x=current(),z=calc(x,x.g[i]);if(!z.k)return screenCalls(i)
+let now=x.m-.05-z.ask,hit=now>=z.target,buy=z.ask<=z.buy,exp=i?'Feb 19':'Jan 15'
+drawer(x.t+' · Diagonal '+(i+1),`
+<div class="row spread"><b>${z.q} × $${x.k} / $${z.k} calls</b>${tag(hit?'Harvest':buy?'Verify short GTC':'Hold',hit?'green':buy?'gold':'muted')}</div>
+<p>Dec 30, 2026 · 3:45 PM ET · Sample snapshot</p>
+<div class="box stack">${line('Long · Jun 17, 2027',money(x.m)+' mid')}${line('Short · '+exp+', 2027',money(z.m)+' mid')}${line('LEAP entry',money(x.p))}${line('Realized short P&L',signed(z.r))}${line('Adjusted basis',money(z.b))}${line('Short opening credit',money(z.s))}${line('Net diagonal debit',money(z.d))}</div>
+<h3>Closing targets</h3>
+<div class="grid2"><div class="box col"><small>Short buyback · ${take}%</small><h2 class="mono ${buy?'green':''}">${money(z.buy)} debit</h2><small>Short ask ${money(z.ask)}</small></div><div class="box col"><small>Diagonal exit · ${harvest}%</small><h2 class="mono ${hit?'green':''}">${money(z.target)} credit</h2><small>Bid less ask ${money(now)}</small></div></div>
+<div class="stack">${line('Strike width',money(z.k-x.k))}${line('Reference profit · '+z.q+' pairs',money(z.f*100*z.q))}${line('Harvest target',money(z.f*z.q*harvest),'green')}${line('Current estimated exit P&L',money((now-z.d)*100*z.q))}</div>
+<p>Exit credit = net debit + ${harvest}% of reference profit per share. Indicative prices exclude closing fees. Verify tick size at your broker.</p>
+<div class="note">Review any working short-only GTC before closing the diagonal. This snapshot does not confirm an order or fill.</div>
+`,btn('Prepare alert','alertDraft('+i+')','btn primary'))
+}
+function alertDraft(i){
+const x=current(),z=calc(x,x.g[i]);let msg=x.t+' · '+z.q+' × $'+z.k+'C '+(i?'Feb 19':'Jan 15')+' 2027 · Ask ≤ '+money(z.buy)
+drawer('Manual alert',`<p>Copy these instructions for your brokerage platform. No alert will be sent by PMCC Desk.</p><div class="box stack"><b id="message">${msg}</b>${btn(icon('copy')+'Copy instructions','copyText(this)')}</div><p>Full spread condition for your own review</p><div class="box">Long bid − short ask ≥ ${money(z.target)} · ${harvest}% harvest</div><p>Check which comparisons the platform supports. An alert is separate from a working order.</p>`,btn('Mark as set externally','saveAlert('+i+')','btn primary'))
+}
+async function copyText(el){try{await navigator.clipboard.writeText($('message').textContent);el.textContent='Copied'}catch{let r=document.createRange();r.selectNodeContents($('message'));getSelection().removeAllRanges();getSelection().addRange(r);el.textContent='Selected · Press ⌘C or Ctrl+C'}}
+function saveAlert(i){current().rules.push({text:$('message').textContent,state:'Set externally'});tab=3;finish('Added to your local checklist')}
+function screenCalls(i){
+let x=current(),z=calc(x,x.g[i]),k=Math.ceil(z.min),a=[[k+1,37,.28,.69,.75,1240,3520],[k,30,.33,.45,.55,940,1240],[k+2,44,.21,.39,.47,330,610],[k-1,30,.4,.91,1.03,1210,2240]]
+drawer('Screen calls · '+x.t,`<p>Sample chain · Dec 30, 2026 · 4 supplied calls</p><div class="box stack">${line('Available contracts',z.q)}${line('Min strike',money(z.min))}${line('Minimum premium','$0.50')}${line('Preferred DTE / delta','30–45 / 0.20–0.30')}</div>
+${a.map(([strike,days,delta,bid,ask,vol,oi],j)=>{let mid=(bid+ask)/2,y=v=>(v/x.p*3000/days).toFixed(2)+'%';return `<div class="box stack"><div class="row spread"><b>${x.t} $${strike}C · ${days} DTE</b>${tag([Number.parseFloat(y(mid))>=2?'Preferred':'Lower yield','Fill warning','Below premium','Below strike'][j],['green','gold','muted','muted'][j])}</div>${line('Bid / mid / ask',[bid,mid,ask].map(v=>money(v)).join(' / '))}${line('Delta · spread',delta+' · '+((ask-bid)/mid*100).toFixed(1)+'%')}${line('Volume / open interest',vol+' / '+oi)}${line('30-day yield · bid / mid',y(bid)+' / '+y(mid))}${line('Gross profit target',money(z.q*mid*take))}${j==1?'<small>Midpoint qualifies, but the bid is below $0.50.</small>':''}</div>`}).join('')}`,btn('Set review date','waitForm()','btn primary'))
+}
+function waitForm(){let x=current(),d=new Date(Date.UTC(2026,11,30+review)).toISOString().slice(0,10);drawer('Review uncovered contracts',`<p>${x.t} · ${x.q-x.short} uncovered. Keep covered positions visible while waiting. Your review will appear in the decision queue.</p><label>Review date<input type="date" id="dateInput" min="2026-12-31" value="${x.wait||d}"></label>`,btn('Schedule review','saveWait()','btn primary'))}
+function saveWait(){if(!$('dateInput').reportValidity()||!$('dateInput').value)return;let x=current();x.wait=$('dateInput').value;if(!['Check GTC','Harvest'].includes(x.state)){x.state='Waiting';x.hue='blue'}x.notes.unshift(['Dec 30','Reassess uncovered contracts on '+x.wait]);finish('Review scheduled · '+x.wait)}
+function other(x){
+if(tab==1)return table(['Close date','Contracts','Net credit','Buyback','Realized','Basis after'],x.g.map(([q,r],i)=>r?`<tr><td>Dec ${18-i*7}, 2026</td><td>${q}</td><td>${money(r/q/100+.3)}</td><td>$0.30</td><td class="green">${signed(r)}</td><td>${money(x.p-r/q/100)}</td></tr>`:'').join('')||'<tr><td colspan="6">No closed shorts</td></tr>')
+if(tab==2)return `<div class="inset stack"><label>Decision note<textarea id="newNote" placeholder="Record your reasoning…"></textarea></label><div class="row end">${btn('Add note','note()','btn primary')}</div>${x.notes.map(([d,v])=>`<div class="sep" style="padding-top:12px"><small>${d}, 2026</small><p>${esc(v)}</p></div>`).join('')}</div>`
+return `<div class="inset stack"><div class="row spread"><h3>Local triggers &amp; alerts</h3>${btn('Add trigger','trigger()','btn tight')}</div>${x.wait?'<small>Next review · '+x.wait+'</small>':''}${x.rules.map((r,i)=>`<div class="box stack">${esc(r.text)}<div class="row wraprow">${tag(r.state,'blue')}${(r.state=='Set externally'?['Removed']:['Acknowledged','Snoozed','Dismissed']).map(s=>btn(s=='Acknowledged'?'Acknowledge':s=='Snoozed'?'Snooze 1d':s=='Removed'?'Mark removed':'Dismiss',"current().rules["+i+"].state='"+s+"';render()",'btn tight')).join('')}</div></div>`).join('')||'<p>No saved alerts. Rules apply to sample observations only.</p>'}<label>Contingency note<textarea placeholder="What would change your plan?" oninput="current().note=this.value">${esc(x.note)}</textarea></label></div>`
+}
+function note(){let s=$('newNote').value.trim();if(s){current().notes.unshift(['Dec 30',s]);render();toast('Note added to demo')}else $('newNote').focus()}
+function trigger(){if(current().unknown){toast('Snapshot required for price triggers');return}drawer('Add local trigger',`<p>Compare a rule with this campaign’s sample snapshot.</p><label>Metric<select id="metric"><option>Underlying price</option><option>Net P&amp;L</option><option>Net theta</option></select></label><div class="grid2"><label>Condition<select id="compare"><option>Above</option><option>Below</option></select></label><label>Threshold ($)<input type="number" step=".01" id="threshold" value="${current().spot}" required></label></div>`,btn('Save rule','saveRule()','btn primary'))}
+function saveRule(){if(!$('threshold').reportValidity())return;let x=current(),v=+$('threshold').value,c=$('compare').value,m=$('metric'),n=[x.spot,x.pnl,x.theta][m.selectedIndex],met=c=='Above'?n>v:n<v;x.rules.unshift({text:m.value+' '+c.toLowerCase()+' '+money(v),state:met?'Met · 3:45 PM':'Watching'});finish('Local trigger saved')}
+function settings(){drawer('Desk settings',`<p>Explore different target prices. Settings and changes last until you refresh the prototype.</p>${[['Short profit target (%)',take],['Harvest target (%)',harvest],['Review interval (days)',review]].map(([name,v],i)=>`<label>${name}<input type="number" id="p${i}" min="1" max="100" required value="${v}"></label>`).join('')}<h3>Short-call preferences</h3><div class="box stack">${line('Minimum midpoint','$0.50')}${line('Preferred delta','0.20–0.30')}${line('Preferred DTE','30–45')}${line('Preferred 30-day yield','≥ 2.50%')}</div><p>Screen criteria are fixed in this preview. No broker connection or live monitoring.</p>`,btn('Apply settings','saveSettings()','btn primary'))}
+function saveSettings(){if([0,1,2].some(i=>!$('p'+i).reportValidity()))return;[take,harvest,review]=[0,1,2].map(i=>+$('p'+i).value);all.forEach(x=>{let a=x.g.filter(g=>g[2]).map(g=>calc(x,g));if(a.length){x.state=a.some(z=>x.m-.05-z.ask>=z.target)?'Harvest':a.some(z=>z.ask<=z.buy)?'Check GTC':'Hold';x.hue=x.state=='Harvest'?'green':x.state=='Check GTC'?'gold':'muted'}});finish('Demo settings updated')}
+function newBasket(){drawer('New basket',`<label>Account<select id="newAccount">${[...new Set(acct)].map(a=>'<option>'+esc(a)+'</option>').join('')}<option>New account</option></select></label><label>Basket label<input id="newName" value="Basket ${basket.length+1}" maxlength="26"></label>`,btn('Create basket','saveBasket()','btn primary'))}
+function saveBasket(){let a=$('newAccount').value;scope=String(basket.length);acct.push(a=='New account'?'Account '+(new Set(acct).size+1):a);basket.push($('newName').value.trim()||'New basket');filter=0;mobile=false;finish('Basket added to demo')}
+function risk(a){
+let total=sum(a,x=>x.cap),pl=sum(a,x=>x.pnl),theta=sum(a,x=>x.theta),paid=sum(a,x=>x.r)/sum(a,x=>x.q*100*(x.p-x.entry+x.k))
+return `<div class="stack"><div class="panel inset"><div class="metrics" style="margin:0;border:none;padding:0">${kpi('Active capital',money(total,0),a.length+' open campaigns')}${kpi('Net P&L',signed(pl),a.some(x=>x.unknown)?'Partial · missing quotes':'Active positions',color(pl))}${kpi('Net theta / day',signed(theta),a.some(x=>x.unknown)?'Partial · missing quotes':signed(-sum(a,x=>x.q*4))+' long · '+signed(sum(a,x=>x.q*4)+theta)+' short',color(theta))}${kpi('Extrinsic paid',total?(paid*100).toFixed(1)+'%':'—','Weighted by extrinsic')}</div></div><div class="panel" style="overflow:hidden"><div class="inset row spread"><h2>Capital allocation</h2><small>Active only</small></div>${table(['Campaign','Basket','Coverage','Capital','Portfolio share','Adj. basis','Net θ / day','Net P&L'],a.sort((x,y)=>y.cap-x.cap).map(x=>`<tr class="pick" onclick="choose(${x.i})"><td>${btn(x.t,'choose('+x.i+')','textbtn')}<small>${x.name}</small></td><td class="sans">${esc(basket[x.b])}<small>${esc(acct[x.b])}</small></td><td>${x.short}/${x.q}</td><td>${money(x.cap,0)}</td><td><span class="row end"><span class="track" style="width:95px"><i style="width:${100*x.cap/total}%"></i></span>${(x.cap*100/total).toFixed(1)}%</span></td><td>${money(x.basis)}</td><td class="${color(x.theta)}">${signed(x.theta)}</td><td class="${color(x.pnl)}">${signed(x.pnl)}</td></tr>`).join(''))}${a.length?'':'<p class="inset">No open positions.</p>'}</div></div>`
+}
+let archived=[['XLE',0,3600,518,145,100],['XLE',0,3400,254,98,60],['XLI',0,4510,633,216,50],['XLV',0,3480,542,66,84],['QQQ',1,7310,691,173,170],['SMH',1,5100,-416,92,101],['IWM',2,6120,246,121,134]].map(([t,b,cap,pl,days,profit],i)=>({t,b,cap,pl,days,profit,start:[0,148,28,68,2,145,60][i]}))
+function rate(a){if(!a.length)return '—';let cap=sum(a,x=>x.cap),pl=sum(a,x=>x.pl),days=sum(a,x=>x.days*x.cap)/cap,r=(1+pl/cap)**(365/days)-1
+if(!metric){let low=-.99,high=10;for(let j=0;j<80;j++){let m=(low+high)/2,f=d=>(1+m)**(-d/365),v=sum(a,x=>-x.cap*f(x.start)+x.profit*f(x.start+30)+(x.cap+x.pl-x.profit)*f(x.start+x.days));if(v>0)low=m;else high=m}r=low}
+return (r*100).toFixed(1)+'%'}
+function historyView(){
+const a=archived.filter(match),pl=sum(a,x=>x.pl),cap=sum(a,x=>x.cap),name=metric?'CAGR':'XIRR',date=n=>new Date(2026,0,n+1).toLocaleDateString('en-US',{month:'short',day:'numeric'})
+return `<div class="stack"><div class="panel inset"><div class="metrics" style="margin:0;border:0;padding:0">${kpi('Realized P&L',signed(pl),'Closed positions',color(pl))}${kpi('Closed campaigns',a.length,'Across '+new Set(a.map(x=>x.t)).size+' tickers')}${kpi('Return on capital',cap?(100*pl/cap).toFixed(1)+'%':'—','On original debit')}${kpi('Portfolio '+name,rate(a),metric?'Capital-weighted span':'Dated cash flows')}</div></div><div class="panel"><div class="inset row spread"><h2>Closed campaigns</h2><div class="seg">${['XIRR','CAGR'].map((v,i)=>btn(v,'metric='+i+';render()',i==metric?'on':'')).join('')}</div></div>${[...new Set(a.map(x=>x.t))].map((t,i)=>{let g=a.filter(x=>x.t==t),p=sum(g,x=>x.pl);return `<details class="sep" ${i?'':'open'}><summary>${icon('arrow',15)}<b>${t}</b><small class="grow">${g.length} closed</small><span class="mono ${color(p)}">${signed(p)}</span></summary>${table(['Campaign','Period · 2026','Days','Debit','Realized','ROC',name],g.map((x,j)=>`<tr><td><b>${t} #${j+1}</b><small>${esc(basket[x.b])}</small></td><td>${date(x.start)} – ${date(x.start+x.days)}</td><td>${x.days}</td><td>${money(x.cap,0)}</td><td class="${color(x.pl)}">${signed(x.pl)}</td><td>${(x.pl*100/x.cap).toFixed(1)}%</td><td>${rate([x])}</td></tr>`).join(''))}</details>`}).join('')||'<p class="inset">No closed campaigns.</p>'}</div></div>`
+}
+function exportsMenu(){drawer('Export report',`<p>${titles[view]} · ${esc(scopeOptions().find(o=>o[0]==scope)[1])}</p><div class="note">Preview supports CSV download. Excel workbook export is planned for the application.</div>`,btn(icon('down')+'Download CSV','download()','btn primary'))}
+function download(){
+let a=view==2?[['Symbol','Basket','Debit USD','Realized USD','Days',metric?'CAGR':'XIRR'],...archived.filter(match).map(x=>[x.t,basket[x.b],x.cap,x.pl,x.days,rate([x])])]:[['Symbol','Basket','Contracts','Covered','Capital USD','Basis USD','Net P&L USD','Net theta USD/day'],...rows().filter(x=>view||[true,action(x),x.short<x.q][filter]).map(x=>[x.t,basket[x.b],x.q,x.short,x.cap,x.basis.toFixed(2),x.pnl??'',x.theta??''])]
+let url=URL.createObjectURL(new Blob([a.map(row=>row.map(v=>'"'+(typeof v=='string'&&/^[=+@-]/.test(v)?"'":"")+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')],{type:'text/csv'})),l=document.createElement('a');l.href=url;l.download='PMCC-demo.csv';l.click();setTimeout(()=>URL.revokeObjectURL(url),2000);closeD()
+}
+let target=0,sample=0,done=new Set()
+function imports(){
+target=+scope>=0?+scope:Math.max(0,basket.findIndex((_,i)=>match({b:i})))
+drawer('Import CSV',`<p>Preview a file or explore staging with the sample transactions below.</p>
+<label>Account and basket<select onchange="target=+this.value">${basket.map((b,i)=>`<option value="${i}" ${i===target?'selected':''}>${esc(acct[i])} · ${esc(b)}</option>`).join('')}</select></label>
+<div id="drop" class="drop" role="button" tabindex="0" onclick="$('file').click()" onkeydown="if(event.key==='Enter')$('file').click()">${icon('up',24)}<b>Drop CSV files here</b><div class="textbtn">Choose files</div><small>Read locally · No uploads to a server</small></div><input id="file" type="file" accept=".csv,text/csv" hidden multiple onchange="preview(this.files)">
+<h3>Try a sample import</h3>
+${['New campaign · XLK','Attach short · XLI'].map((s,i)=>btn(s+'<span class="grow"></span>'+icon('arrow'),'stage('+i+')','btn')).join('')}<small>Demo commits update this page only. Personal files have read-only previews.</small>`)
+let d=$('drop');d.ondragover=e=>{e.preventDefault();d.classList.add('drag')};d.ondragleave=()=>d.classList.remove('drag');d.ondrop=e=>{e.preventDefault();preview(e.dataTransfer.files)}
+}
+async function preview(files){
+if(!files.length)return
+let html=''
+for(let f of files){if(f.size>2000000||!f.name.toLowerCase().endsWith('.csv')){html+='<p>Choose a CSV under 2 MB for the preview.</p>';continue}
+let raw=(await f.text()).trim().split(/\r?\n/),h=raw[0].toLowerCase(),type=h.includes('observed_at')?'Market data':h.includes('as_of')?'Opening balances':h.includes('action')?'Transaction history':'Unrecognized format'
+html+='<div class="box stack"><b>'+esc(f.name)+'</b>'+line(type,Math.max(0,raw.length-1)+' data lines')+'<p style="overflow-wrap:anywhere">'+esc(raw[0].slice(0,400))+'</p></div>'}
+drawer('File preview',html+'<p>This prototype inspects headers only. Use the sample flow to review matching and commits.</p>',btn('Back to import','imports()','btn primary'))
+}
+function stage(i){
+sample=i
+let dup=done.has(i+acct[target]),x=all[0],missing=i==1&&(!x.g.some(g=>!g[2])||x.b!=target)
+let title=['XLK · Buy to open','XLI · Sell to open'][i],detail=['2 × $205C · Jun 17, 2027 · −$5,680','1 × $147C · Feb 19, 2027 · +$72'][i]
+let rows=i==0?'<div class="box stack"><div class="row spread"><b>XLI · Buy to close</b>'+tag('Duplicate')+'</div><small>Row 3 · Already recorded · Skipped</small></div>':''
+drawer('Review import',`<p>Sample CSV · ${esc(acct[target])} / ${esc(basket[target])}</p>
+<div class="box stack"><div class="row spread"><b>${title}</b>${tag(dup?'Duplicate':missing?'Review':'Ready',dup?'muted':missing?'gold':'green')}</div><p>Row 2 · ${detail}</p>
+${dup?'Already imported in this account.':missing?'Choose Core Sectors with a free XLI contract.':i==1?'<label>Attach to<select id="attach"><option>XLI · Group 3 · 1 available</option><option>Defer this row</option></select></label>':'Create a new XLK campaign'}</div>${rows}
+<div class="note">Sample mode · No data will leave this browser. Refresh to restore the initial positions.</div>${btn('Choose another file','imports()','textbtn')}`,dup||missing?'':btn('Commit 1 row','commitSample()','btn primary'))
+}
+function commitSample(){
+if($('attach')&&$('attach').selectedIndex){finish('Row deferred');return}
+done.add(sample+acct[target]);let x=all[0];sel=0
+if(sample==0){sel=all.length;all.push({...x,t:'XLK',name:'Technology',i:sel,b:target,k:205,p:28.4,entry:225,spot:225,m:null,g:[[2,0]],q:2,r:0,short:0,pnl:null,theta:null,cap:5680,basis:28.4,paid:0,notes:[],rules:[],state:'No short',hue:'blue',unknown:true})}
+if(sample==1){x.g[2]=[1,0,147,.72,.68,.06];x.short=5;x.pnl+=4;x.theta+=6}
+scope=String(all[sel].b);filter=0;mobile=true;view=0;tab=0;finish('1 demo row applied')
+}
+
+render()
+</script></body></html>
