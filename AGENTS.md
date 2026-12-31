@@ -18,7 +18,35 @@ The implementation readiness review records earlier findings. Use the current sp
 - Keep the full workflow usable locally without broker credentials or a market-data connection. Missing or stale observations should affect only the metrics and signals that depend on them. Show the observation time and data source.
 - Calculate GTC prices and provide copyable alert instructions. The user places orders and configures alerts in their broker platform. Live feeds, brokerage APIs and automated order or alert management are deferred.
 
+## Task pipeline
+
+When the owner requests implementation of a ready task in `specs/tasks/`, the primary agent coordinates this sequence. Planning and documentation requests do not start implementation. Assigned subagents perform only their role and never start another pipeline.
+
+**Model selection.** Follow the [execute-task model selection rules](.agents/skills/execute-task/SKILL.md#select-agents-before-creating-a-branch) for every task, including direct requests. Pass the task’s model and reasoning effort explicitly to each agent. Keep role TOMLs free of model overrides. For omitted roles use these project defaults.
+
+| Role | Model | Reasoning effort |
+| --- | --- | --- |
+| Implementer | `gpt-6.2-sol` | `high` |
+| Reviewer | `gpt-6.3-astra` | `high` |
+
+**Require a clean local main before starting or resuming any task.** Run `sh .agents/skills/execute-task/scripts/check-main.sh` before creating any branch or worktree. Staged, unstaged or nonignored untracked changes block work. Report the blocker and preserve all files. Never auto-commit, stash or discard changes to pass this check.
+
+**Each task must have its own branch** named `task/<number>-<slug>`. The coordinator and both agents must run `sh .agents/skills/execute-task/scripts/check-branch.sh <number> <assigned-branch>` in the assigned checkout before each handoff or pass. This also checks main. Any failure blocks implementation and review.
+
+1. Read the approved task. Record the base revision and create the task branch from current `main`, or resume the same task’s existing branch. Keep main checked out and use a dedicated worktree for each task. Preserve the owner’s work. Ensure the task and role files are available in the checkout.
+2. Spawn a separate [implementer](.codex/agents/implementer.toml) as sole writer. Give it the task path, base revision, checkout and regression requirements. Wait for the implementation and tests.
+3. Require passing `npm run review:check` evidence for the exact changes under review. No skipped required checks. On failure return diagnostics to the implementer before review. Never silence warnings or relax the gate to pass.
+4. Pause writes. Spawn a separate [reviewer](.codex/agents/reviewer.toml) with the task, base, full change including untracked files and check results. Use the named roles when supported. Otherwise give each separate agent its linked instructions explicitly. If independent review is unavailable, report it as blocked.
+5. Relay required findings to the same implementer. After every change repeat checks and independent review of the full updated diff. Continue until PASS without a fixed round limit. Resolve disagreements with evidence. Escalate genuine blockers or repeated deadlock to the owner. Optional suggestions do not expand scope.
+6. Any subsequent change invalidates the pass. Report checks, review rounds, residual risks and the browser walkthrough. Leave publishing and merging to the owner unless explicitly authorized.
+
 ## Implementation and verification
+
+- Scope each implementation task to the smallest usable outcome the owner can independently review and test. Include the changes needed across storage, business logic, API and UI to exercise that outcome end to end. Split larger tasks by user action. Keep unrelated changes for later increments.
+- Name each task file `specs/tasks/Task-<number>-<slug>.md`. Use a unique task number and a short, lowercase, hyphenated action phrase.
+- Choose models during planning. Start each task spec with YAML frontmatter like [Task 1.0](specs/tasks/Task-1.0-setup-brokerage.md). Record `model` and `reasoning_effort` for both `implementer` and `reviewer`. Consider Astra for complex accounting, matching or migration work.
+- Write task specs in plain language. Lead with the goal, starting point, browser actions and expected results. Follow the walkthrough with the scope instruction “This file defines the entire scope of the task. Implement only what it specifies.” Put implementation details and test cases below the walkthrough. Use expandable sections for lengthy reference material.
+- Give each task a short manual walkthrough with expected results and regression checks for existing workflows. Preserve existing behavior and data unless the owner explicitly changes a requirement.
 
 - Follow the planned Next.js, TypeScript, Tailwind and Drizzle stack. Use local SQLite by default and preserve the hosted Turso path. Keep accounting, matching and policy calculations independent of React, SQL and external services.
 - Use integer primary and foreign keys for internal entity rows. Store app-generated stable external references as separate UUIDs. Keep exceptions for readable synthetic text keys clear in context.
