@@ -1,9 +1,9 @@
 # PMCC Desk — Technical design
 
-**Version 1.3 · December 30, 2026**
-[Product specification v1.4](PMCC%20Desk%20Complete%20Specification.md) · [Implementation plan v1.3](PMCC%20Desk%20Progressive%20Implementation%20Plan.md)
+**Version 1.4 · December 31, 2026**
+[Product specification v1.5](PMCC%20Desk%20Complete%20Specification.md) · [Implementation plan v1.4](PMCC%20Desk%20Progressive%20Implementation%20Plan.md)
 
-Product §§5–6 define behavior and calculations. This document defines persistence, concurrency, integration boundaries and the initial engineering defaults. Verify the data contracts in plan Stage 0 before freezing migrations.
+Product §§5–6 define behavior and calculations. This document defines persistence, concurrency, integration boundaries and the initial engineering defaults. Verify the data contracts in plan Stages 0 through 1.1 before freezing migrations.
 
 ## 1. Runtime and responsibilities
 
@@ -53,7 +53,7 @@ Reserve basket for a future reporting label applied to securities within a portf
 | `instruments` | Kind, underlying, right, strike, expiry, currency, multiplier and optional tick metadata. Key options by economic terms and deliverable, stocks by market and symbol. Store source symbols separately in `instrument_aliases` keyed by format and symbol. |
 | `imports`, `staged_rows` | Target account for ledger files, input kind, source format, file digest, header signature, mapping version, parse version, stage revision, normalized row payload, provenance, disposition, decisions, resolution, expiry and commit receipt. Protect staged records and expire unused payloads. |
 | `import_profiles` | Format, header signature, parser version, source-to-field mapping and last confirmed target. Allow selections from known columns and supported parsing conventions only. Never store invented values as defaults. |
-| `ledger_events` | Immutable account event with execution key, optional order and broker IDs, source, import row, timestamp, trade date, sequence, action, instrument, quantity, gross price, fees, signed net cash, linked settlement or correction. Unique `(account_id, execution_key)`. Order numbers may repeat or be absent. |
+| `ledger_events` | Immutable account event with execution key, nullable `order_ref` text and optional broker IDs, source, import row, timestamp, trade date, sequence, action, instrument, quantity, gross price, fees, signed net cash, linked settlement or correction. Unique `(account_id, execution_key)`. Order numbers may repeat or be absent. |
 | `opening_balances`, `balance_groups` | As-of instant, reason, version, active/superseded, lots, remaining debit, open short credit, prior realized components and completeness. A baseline is distinct from dated executions. |
 | `purchase_lots`, `contract_groups` | Lot references original purchase or balance, entry spot/time/source/estimate and cost. Group references lot, parent group, campaign, quantity, uncovered since, wait start and review date. Preserve closed and split groups for history. |
 | `legs`, `allocations` | Option or related stock leg, campaign, instrument, side, times and quantities. Allocate each event to legs and groups with quantity, net cash and fee shares. Require allocations to reconcile to event totals. Stock may be campaign-level. Record explicit roll and settlement links. |
@@ -64,6 +64,29 @@ Reserve basket for a future reporting label applied to securities within a portf
 | `signals`, `alert_notes` | Local subject, rule/version, observation IDs, state, evaluation time, acknowledgement, exact alert instructions, owner-reported external status and review flag. No remote IDs or broker tokens required. |
 
 Index campaign scope/status, canonical instrument, ordered account events, open groups, leg allocations, journal time, pending reviews and next trigger evaluation. Quote and aggregate fields must distinguish missing, stale and true zero.
+
+Stage 1.0 implements account creation and selection using the existing account and portfolio tables and §5 account routes. The expected format is display metadata until Stage 1.1.
+
+### 2.3 Transaction staging in Stage 1.1
+
+**Transaction reader selection.** Resolve the authorized account first. Map its stored brokerage label (trimmed, case-insensitive) to the registered native reader. Tastytrade defaults to native history. Accounts without a registered reader, including Schwab and unlabeled accounts, default to neutral CSV. Allow an explicit `format=neutral` for one upload without changing the account default. Apply the same rule in API and CLI across portfolios. Validate headers against the selected reader’s supported versions. Reject a mismatched layout with HTTP 400 `FORMAT_MISMATCH` and the expected format before writing. Never silently switch readers. Record the actual format and version on the batch. Brokerage selection affects parsing only.
+
+One upload creates one preview. Resolve an authorized account before writing. Accept an optional portfolio within that account, enforcing the pair by composite foreign key. Use §2.1 keys and separate UUIDs for externally referenced batches and rows.
+
+| Table | Stage 1.1 data |
+| --- | --- |
+| `imports` | Account, optional portfolio, masked file label, byte digest, input kind, format, ordered headers, header signature, parser and mapping versions, revision, creation and expiry times. The digest is indexed and may repeat. |
+| `staged_rows` | Import FK, nullable `order_ref` text, one-based data record number excluding header, ordered original cell strings, versioned staged transaction JSON (nullable for invalid records), status and field diagnostics with reason codes. Unique per (import ID, record number). Derive account through the import. |
+
+Store exact decimal strings in preview JSON, including trailing precision. Keep original cells alongside normalized strings. Scaled ledger storage applies downstream. Reject unreadable files, ambiguous headers and broken CSV framing before writing. For recoverable record errors retain the cells and mark the row invalid or unsupported. Write batch and rows in one transaction. A retry may create a separate preview. Preserve every occurrence until §3 identity review. Expire unused previews with their rows.
+
+### 2.4 Order lookup across CSV readers
+
+Map native `Order #` and neutral `order_ref` to the same queryable column. Preserve opaque text including leading zeros. Map absent or blank references to null. Retain the reference even on a flagged row when its column is identifiable. Use nonunique indexes on `staged_rows(import_id, order_ref)` and, from Stage 2, `ledger_events(account_id, order_ref)`. Never enforce one row per order, leg, timestamp or contract.
+
+Build preview groups from exact non-null references within one import. Include singleton groups. Preserve source order within each group even when rows are interleaved. Membership describes the records present in this file and does not imply a complete order. Keep the flat row list authoritative.
+
+On commit carry the reference onto each corresponding execution so lookup survives preview expiry. Expose account-scoped lookup across committed imports using the same exact reference and authorized portfolio visibility. Return each execution once with its source links, including when overlapping exports repeat a fill. Preserve any additional order evidence from a confirmed duplicate in its source links. Flag conflicting references for review. Treat matches as related records for inspection only, since brokers may reuse references.
 
 ## 3. Import and replay
 
@@ -89,9 +112,13 @@ All routes below use `/api`. Resolve the local or authenticated hosted owner and
 
 | Method and path | Inputs → response |
 | --- | --- |
-| GET/POST `/accounts`, `/portfolios` | Scoped list or create by parent with optional generated name → IDs and counts |
+| GET `/accounts` | Current owner → accounts with public UUID, nickname, brokerage, expected transaction format and portfolio names and public UUIDs. Return an empty list on first run. |
+| POST `/accounts` | JSON with `brokerage` (Tastytrade, Schwab or Other) and optional `nickname` → created account and initial portfolio with public UUIDs. Resolve owner server-side, reject extra fields, store the canonical brokerage label, generate a distinct nickname when omitted and insert the account and a portfolio named Default in one transaction. Permit multiple accounts at one brokerage. |
+| GET/POST `/portfolios` | Scoped list or create by parent with optional generated name → IDs and counts |
 | GET `/campaigns` | Scope, view, filter, metric, selection → scoped summary, rows, selection and as-of time |
 | POST `/imports/stage` | Multipart CSV files, optional target IDs and mapping profile → stage ID, revision, normalized previews, candidates, warnings and totals |
+| GET `/imports/{id}` | Authorized stage UUID → persisted revision, masked source, row counts and read-only rows with UUID, nullable `order_ref`, units, status and diagnostics in source order, plus `order_groups: [{order_ref, row_ids}]` referencing those UUIDs |
+| GET `/accounts/{id}/executions?order_ref=…` | Stage 2. Authorized account UUID and exact nonblank order reference → matching committed executions with source links |
 | POST `/imports/commit` | Stage ID, revision, match selections and request ID → applied/skipped/review counts, new and updated IDs, focus view and ID |
 | POST `/reviews/{id}/resolve` | Staged CSV row IDs, resolution code, approved allocation choice and revision → reconciliation preview or confirmed audited result |
 | PATCH `/campaigns/{id}` | Revision plus metadata, portfolio, contingency text or harvest override → updated projection |
@@ -130,6 +157,29 @@ Observation kinds OPTION, STOCK and DAILY_CLOSE cover held positions, candidate 
 
 Evaluate date reminders on app open/resume and day rollover. Recompute price rules on observation commit and show the as-of time. Persist one firing per false-to-true transition and do not treat a missing observation as a reset. Default to snapshot-only evaluation, with prior-session data restricted to history and no claim that any observation is streaming. Recheck freshness before displaying a current result. Preserve explicit historical screen results with their timestamps.
 
+### 6.1.1 Tastytrade transaction history → neutral transaction preview
+
+**Evidence.** A private single-underlying history inspected on December 31, 2026 contained 15 USD equity call trades in descending time order. There were two buys to open, six sells to open, six buys to close and one sale to close. Four of 11 orders each had two rows at the same instant. This verifies the layout for those trades only. Mixed underlyings, overlapping files, adjusted contracts, settlements, stock and non-trade activity still need representative exports for native verification.
+
+Recognize this version by the complete set of unique column names. Bind by name and retain the original order. Use a CSV reader that handles quoted thousands separators, CRLF and a final record without a newline. Validate grouping before removing numeric separators. Preserve embedded symbol spaces. Use the structured columns for each row and flag conflicting terms. Never extract financial values from prose.
+
+| Native columns | Neutral fields or retained evidence |
+| --- | --- |
+| Date | `occurred_at` from offset timestamp (±HHMM → ±HH:MM). Retain the offset and UTC instant. Both −0500 and −0600 occur. |
+| Type, Sub Type, Action | Require Trade for this mapping. Copy the four §6.1 open/close action codes to `action`. Check the spaced subtype agrees. |
+| Instrument Type, Underlying Symbol | Equity Option → `kind=OPTION`. Map `underlying` per record. |
+| Symbol, Root Symbol, Description | Retain padded option alias, root and description as evidence. Flag unexpected root or series discrepancies for review. |
+| Expiration Date, Strike Price, Call or Put, Multiplier | `expiry` from M/D/YY to ISO date (20YY for this layout, check against option symbol), exact `strike`, `right=CALL`, `multiplier=100`. Hold unsupported terms. |
+| Quantity | Positive whole contracts → `quantity`. Side comes from action. |
+| Average Price, Value | Signed USD per contract → `average_price_per_contract`. Signed gross USD for the row → `gross_value`. Defer neutral `price`. |
+| Commissions, Fees | Retain separate signed row amounts as `commission_cash` and `fee_cash`, including thousandths. Defer neutral `fees`. |
+| Total, Currency | Copy signed reported `net_cash` exactly. Validate USD and retain currency. Hold other currencies. |
+| Order # | Map to `order_ref` for order lookup per §2.4. |
+
+**Stage 1.1 API.** Accept one multipart transaction CSV, scope IDs and the optional neutral format choice in §2.3. Both readers emit the §6.1 transaction fields plus a source details object containing the evidence above. Neutral CSV supplies per-share `price` and combined nonnegative `fees` directly. For native rows leave both null with explicit pending conversion diagnostics. Mark structurally valid rows `parsed`, including those pending conversion. Missing required source fields are errors. Native `event_id`, `related_event_id` and `entry_spot` remain unknown. No execution sequence or account column is supplied. No additional financial input is needed to stage these trades. Return the stored preview with row counts only. Candidates and financial totals arrive later. This intermediate record cannot be submitted as a canonical event.
+
+**Stage 1.2 conversion.** For these trades use the absolute average price divided by multiplier for the positive per-share price. Check signed gross against action, quantity and contract price. Negate the sum of the two signed charges for neutral fees. Flag unexpected signs. Five source rows have sub-cent fees while Total is cent precision. Preserve reported Total as authoritative cash. Accept a difference from gross plus signed charges strictly below half a cent when Total is cent-reported, retaining the residual for audit. Apply the same check to equivalent neutral rows. Hold ties and larger discrepancies for review pending more evidence. Never subtract charges from Total again.
+
 ### 6.2 Opening balances and amendments
 
 Prefer complete transaction history. For migration only, accept an as-of position CSV with one record per homogeneous group. Covered and uncovered portions use separate rows. The following synthetic snapshot represents the two trade rows above as an alternative baseline. Never count it alongside those trades.
@@ -143,7 +193,7 @@ Debit and credit totals are positive magnitudes net of fees. Prior realized shor
 
 ### 6.3 Extension boundary
 
-- The standalone release includes neutral CSV and native Tastytrade transaction CSV readers. A `TradeFileReader` accepts file content and returns canonical events, source references and diagnostics. Isolate broker parsing in the file reader. A future Schwab reader must pass the same fixture suite before advertising native file support. The provider label never selects business rules.
+- The standalone release includes neutral CSV and native Tastytrade transaction CSV readers. A `TradeFileReader` accepts file content and returns staged transactions, source references and diagnostics. A separate normalization step produces canonical events after unit and cash checks. Isolate broker parsing in the file reader. A future Schwab reader must pass the same fixture suite before advertising native file support. The provider label never selects business rules.
 - If demand justifies it, consider a read-only `MarketDataSource` only after revisiting the CSV-only requirement. A single source can serve holdings across different brokerages. Keep auth, symbology, entitlements, refresh and streaming in its adapter. Never require a broker-specific SDK, token or worker at startup.
 - Evaluate transaction synchronization, native alerts and execution as separate future decisions. No remote alert routes, broker credentials, order submission or background market subscriptions in the standalone release. Do not translate saved notes into external actions when enabling an adapter later.
 - Authorize every request, check origin and request integrity for writes and keep secrets out of client assets, logs and reports. Explicitly separate local loopback and hosted modes. Require server-side sign-in with a single-owner allowlist for hosting. Fail closed on missing hosted authentication.

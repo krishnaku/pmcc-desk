@@ -1,11 +1,13 @@
 # PMCC Desk — Progressive implementation plan
 
-**Version 1.3 · December 30, 2026**
-[Product specification v1.4](PMCC%20Desk%20Complete%20Specification.md) · [Technical design v1.3](PMCC%20Desk%20Technical%20Design%20Document.md)
+**Version 1.4 · December 31, 2026**
+[Product specification v1.5](PMCC%20Desk%20Complete%20Specification.md) · [Technical design v1.4](PMCC%20Desk%20Technical%20Design%20Document.md)
 
-**Start with Stage 0.** The first milestone is a reconciled campaign reconstructed from CSV without any provider connection. The first usable standalone workbench arrives in Stage 3. The first hosted release ends after Stage 8. Each stage produces a runnable increment. Stage commands below are scripts to implement in the new repository. They do not exist yet.
+**Next increment after bootstrap is Stage 1.0.** The first milestone is a reconciled campaign reconstructed from CSV without any provider connection. The first usable standalone workbench arrives in Stage 3. The first hosted release ends after Stage 8. Each stage produces a runnable increment. Add any missing scripts in the stage that introduces them.
 
 ## 1. Delivery rules
+
+- Treat stages as planning milestones. Before implementation, split broad stages into tasks that each deliver one independently usable outcome. Include only the layers needed to demonstrate it end to end, including a minimal UI for user-facing work. Each handoff names the starting state, review steps, expected result, scope boundary and existing workflows to retest.
 
 - Use local file-backed SQLite by default and Drizzle migrations across local and hosted libSQL. Hosted deployments require authenticated single-owner access and explicit hosted configuration. Local use requires neither.
 - CSV is the only financial input. Prove initial import and recurring updates without typing, editing a spreadsheet, logging into a broker or connecting to live market services. Include raw Tastytrade transaction CSV and the neutral CSV path. Use synthetic fixtures for CI and real, private exports for format verification.
@@ -19,25 +21,50 @@
 
 Create the Next.js/TypeScript/Tailwind app, Drizzle client, migrations, environment example and test runners. Ignore `fixtures/private/`, `data/`, WAL sidecars, credentials and backups before adding private files. Provide optional synthetic seeds with two accounts, multiple portfolios, active and archived records. Implement `npm run db:migrate`, `npm run dev` and `npm run check`. Verify repeated migration on an empty scratch database and a successful local page load.
 
-Start with the synthetic transaction, position and market CSVs in design §§6.1–6.2. Add fixtures for split fills, rolls, partial coverage, stock events and separate accounts. Obtain redacted, unmodified-format Tastytrade exports including overlapping history. Validate headers, timestamps, fee signs, identifiers and representative event types. Record the supported variants. Missing samples block claims of native compatibility only. Continue building the neutral import path independently.
+Start with the synthetic transaction, position and market CSVs in design §§6.1–6.2. Add fixtures for split fills, rolls, partial coverage, stock events and separate accounts. Record native format evidence in technical design §6.1.1. Collect additional private samples as coverage expands. Missing samples limit compatibility claims for those variants.
 
-### Stage 1 — Pure ledger math, CSV and deterministic quotes
+### Stage 1.0 — Create and select brokerage accounts
 
-Implement header detection, versioned Tastytrade and neutral CSV readers, saved mappings, ordered event mapping, identity candidates, group splitting, allocation, P&L, basis, returns, target calculations, screen ranking and trigger transition functions. Implement market snapshot CSV validation, historical closes and a simulated clock. Provide `npm run csv:preview -- tests/fixtures/trades.csv` with redacted summaries and reason codes.
+[Stage 1.0 implementation task and acceptance tests](tasks/Task-1.0-setup-brokerage.md)
+
+Build the account picker, creation form and owner-scoped account list/create routes using the Stage 0 tables. Create the Default portfolio atomically with each account. Stop at account selection.
+
+**Exit checks.** Starting without seed data, cancel setup, create two accounts at the same brokerage and switch between them. Verify persistence after restart, owner isolation and rollback on portfolio creation failure. No CSV is required.
+
+### Stage 1.1 — Parse and persist transaction CSV previews
+
+[Stage 1.1 implementation task and acceptance tests](tasks/Task-1.1-preview-transactions.md)
+
+Use the Stage 1.0 account and portfolio UUIDs. Deliver a local round trip from an untouched Tastytrade history or neutral transaction CSV to a read-only database preview. Follow technical design §§2.3–2.4 and 6.1.1.
+
+1. Select the transaction reader from the account’s brokerage per technical design §2.3. Add versioned header validation, CSV parsing, the native field mapping and the neutral reader. Produce the same staged transaction structure with source units, provenance and field diagnostics. Map each record independently of ticker and file order.
+2. Migrate `imports` and `staged_rows`. Implement the transaction subset of `POST /api/imports/stage` and scoped `GET /api/imports/{id}`. Return the same order groups on stage and reload per technical design §2.4. Provide `npm run csv:preview -- tests/fixtures/trades.csv` using the same staging service and a redacted summary.
+3. Let the owner select a file, inspect the saved rows and related order legs in the browser, and reload the preview without uploading again. Retest account creation and switching. Stop at read-only preview. No financial arithmetic, price conversion, fee aggregation, reconciliation, matching, deduplication, ledger writes, positions, quotes or commit endpoint.
+
+**Exit checks**
+
+- In a private scratch database stage the inspected export unchanged. Read it back after restarting. Require one batch, 15 rows, all 21 fields per row, 11 order references with four pairs intact, five sub-cent fees and no dropped or rejected trades. Verify all four actions, both offsets, source order, exact signed values and pending conversions. Keep the file and row contents out of CI and logs.
+- In CI use synthetic native and equivalent neutral fixtures. Compare directly mapped fields and assert the distinct price and charge units. Include multiple tickers, identical rows, quoted thousands, padded symbols, fractional strikes, quantities above one, no final newline and missing optional IDs. Verify invalid fields and unsupported records survive with reasons, malformed files leave no batch and injected write failure rolls back.
+- Test both readers with an interleaved four-leg order including multiple fills of one leg at different times. Verify every row UUID appears in the correct group after reload, including flagged legs. Keep blank references ungrouped, distinguish leading zeros and isolate identical references in other batches and accounts.
+- Check account isolation, invalid portfolio scope, rejected financial overrides and independent repeat previews. Verify zero ledger effects. Run the delivery checks in §1. A real mixed-symbol file is useful for broader validation but is optional for this gate.
+
+### Stage 1.2 — Canonical events, pure ledger math and deterministic quotes
+
+Complete pending price and fee conversions and cash checks from §6.1.1. Verify native and neutral event equivalence. Add saved mappings, ordered event mapping, identity candidates, group splitting, allocation, P&L, basis, returns, target calculations, screen ranking and trigger transition functions. Implement market snapshot CSV validation, historical closes and a simulated clock.
 
 **Verify tests 6, 8, 13, 14, 18 and 21 at the domain layer.** Encode product §6.5, a partial short close with fees, negative realized credits, expiry, zero denominators, price gaps, stale data, 13/14 calendar days across DST and XIRR failure modes. Test 65% as 0.65 and verify rounding respects tick direction.
 
 ### Stage 2 — Account-scoped persistence, import and reconciliation
 
-Migrate accounts, portfolios, linked campaigns, lots, groups, events, allocations, stock, opening balances, audit and review history. Implement file-only staging, audited commit and reconciliation for transactions, opening positions, observations and replacement files. Provide generated account and portfolio defaults. Reject direct financial writes and field overrides. Use real transactions. Verify same-account cross-portfolio deduplication and separate accounts with overlapping order IDs. Add a private local import and reconciliation script.
+Extend the Stage 1.1 schema with linked campaigns, lots, groups, events, allocations, stock, opening balances, audit and review history. Extend file-only staging with matching, audited commit and reconciliation for transactions, opening positions, observations and replacement files. Reuse the Stage 1.0 account and portfolio defaults. Reject direct financial writes and field overrides. Use real transactions. Verify same-account cross-portfolio deduplication and separate accounts with overlapping order IDs. Add a private local import and reconciliation script.
 
-**Verify tests 9–16 through the API and database.** Include indistinguishable collisions, reverse file order, same-batch dependencies, concurrent commits, a stale preview, mid-batch rollback, adjusted contracts and cross-format reconciliation. Verify linked assignment/exercise and stock records from exported CSV rows. A reimport must preserve balances, row counts and journal links.
+**Verify tests 9–16 through the API and database.** Include indistinguishable collisions, reverse file order, same-batch dependencies, concurrent commits, a stale preview, mid-batch rollback, adjusted contracts and cross-format reconciliation. Verify account-scoped order lookup after preview expiry and overlapping imports. Return all distinct fills across files once, with no cross-account leakage or automatic roll inference. Verify linked assignment/exercise and stock records from exported CSV rows. A reimport must preserve balances, row counts and journal links.
 
 **First milestone.** Import one campaign from opening through a short roll and partial exit. Compare quantities, fees, cash, basis and targets with expected results. Replay overlapping exports, then import the final exit and reconcile archived P&L. Verify no quote file is required for basis, cash or targets. Compare native and equivalent neutral inputs in separate clean databases.
 
 ### Stage 3 — Active workbench and user decisions
 
-Implement one CSV drawer for drag-and-drop, source detection, account defaults, exception-only review, immutable previews and confirmation. Add the scope switcher, portfolio creation and reassignment, grouped queue, group inspector and closed-short history. Add short GTC and diagonal target displays, coverage, wait/reassess, settings, contingency notes, structured triggers and journal. Include mobile and empty states.
+Implement one CSV drawer for drag-and-drop, brokerage defaults, header validation, account defaults, exception-only review, immutable previews and confirmation. Add the scope switcher, portfolio creation and reassignment, grouped queue, group inspector and closed-short history. Add short GTC and diagonal target displays, coverage, wait/reassess, settings, contingency notes, structured triggers and journal. Include mobile and empty states.
 
 **Verify tests 1–6, 9–17 and 19 through the available UI.** Check action counts, focus, partial coverage, independent harvesting and waiting, early recovery, persisted changes across reloads and failed-save recovery. Import snapshot CSVs for marks, bid/ask, Greeks and candidate calls. Show target calculations even without quotes. Exercise local alert instructions and the first half of tests 25 and 27 from an empty database. Carry full cross-view scope and exit focus tests into Stages 4–5.
 

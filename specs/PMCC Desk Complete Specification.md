@@ -1,7 +1,7 @@
 # PMCC Desk — Product, UI and behavioral specification
 
-**Version 1.4 · December 30, 2026**
-[Technical design v1.3](PMCC%20Desk%20Technical%20Design%20Document.md) · [Implementation plan v1.3](PMCC%20Desk%20Progressive%20Implementation%20Plan.md)
+**Version 1.5 · December 31, 2026**
+[Technical design v1.4](PMCC%20Desk%20Technical%20Design%20Document.md) · [Implementation plan v1.4](PMCC%20Desk%20Progressive%20Implementation%20Plan.md)
 
 ## 1. Purpose and release scope
 
@@ -38,7 +38,7 @@ Only committed CSV data and audited decisions about its allocation or supersessi
 
 ## 3. Main workflows
 
-1. **Import CSV.** Drop one or more CSV files, confirm the detected format, target account and portfolio, review exceptions, then commit. On first use offer a generated account label and default portfolio with one click. Remember confirmed mappings. Stage successive overlapping exports without requiring date ranges or edited files.
+1. **Import CSV.** Drop one or more CSV files, confirm the target account, its expected format and portfolio, review exceptions, then commit. Before the first upload, offer **Add brokerage account**. Choose Tastytrade, Schwab or Other and confirm a suggested nickname and default portfolio. Select the new account. On later imports offer existing accounts and the option to add another, including at the same brokerage. No credentials or account number are required. Remember confirmed mappings. Stage successive overlapping exports without requiring date ranges or edited files.
 2. **Decide.** Review exceptions and harvest targets, inspect coverage and individual groups, run a short-call screen or choose to wait. Record a rationale and set a review date or trigger.
 3. **Act.** Copy a calculated limit or alert condition for use in the brokerage platform. Place orders and configure notifications there. Check existing short-only GTC orders before a diagonal exit. Import the next transaction CSV to reflect fills.
 4. **Review risk and history.** Drill into active exposure or compare closed campaigns and linked generations. Download the selected scope as CSV or Excel.
@@ -452,7 +452,7 @@ Only committed CSV data and audited decisions about its allocation or supersessi
 
 ### 4.7 CSV import from an empty account
 
-**Import CSV** is the primary action on the empty state and in the header. Accept drag-and-drop or file selection. Detect transactions, opening balances and market observations by headers. Offer a dropdown for ambiguous formats and click-to-map columns for compatible unfamiliar files. Reuse confirmed mappings only for matching headers. Never require reformatting a supported export or generating IDs by hand.
+**Import CSV** is the primary action on the empty state and in the header. Accept drag-and-drop or file selection. Identify transactions, opening balances and market observations by headers. For transactions, reuse the selected account’s brokerage format across portfolios. Default Tastytrade to native history and accounts without a supported native reader to neutral CSV. Allow a one-time neutral selection. If headers disagree, show the expected format and let the owner check the account or file before staging. Offer a dropdown for ambiguous formats and click-to-map columns for compatible unfamiliar files. Reuse confirmed mappings only for matching headers. Never require reformatting a supported export or generating IDs by hand.
 
 Show a read-only preview with file and row references, signed cash, related roll or settlement legs, proposed campaigns, allocations, duplicate counts and unresolved rows. Expand exceptions first. Accept group suggestions, select another match or defer. No inline price, quantity, fee, date or quote edits. If a required fact is missing, identify the missing column or event and accept a replacement or additional CSV. Missing optional data leaves only dependent metrics unavailable.
 
@@ -515,6 +515,8 @@ Show short buyback and diagonal exit limits independently. Harvest calculations 
 - Each file has a format, source and data type. Support raw Tastytrade activity and broker-neutral exports. Additional CSVs can supply starting positions, historical closes, spot, marks, Greeks and candidate contracts. A trade-only import must work by itself. Show last import times and missing data by type. Never substitute an execution price for a current mark.
 - A new brokerage account starts with its own identity. Existing campaigns retain their original account and history. For an existing position moved between brokers, flag possible overlap for review. Do not infer a sale, repurchase or realized return from a transfer. Automatic in-kind transfer matching is deferred.
 
+- Saving a transaction preview leaves the ledger unchanged. Stage 1.1 shows the source values and units, mapped fields and diagnostics after reload. Keep each order leg and repeated row visible. Label pending unit conversions and missing optional facts separately. When the file omits account identity, use the selected account or an authorized first-run default. Never infer ownership from the filename.
+- Allow inspection by broker order in transaction previews and committed history. From any row with an order reference, show all visible rows sharing that reference within the selected account and view. A single order can contain any number of legs and multiple fills per leg at different times. Preserve individual rows, including their source references and diagnostics. Leave rows without an order reference ungrouped. A shared order alone cannot establish a spread, roll, campaign or allocation.
 - Stage per account. Verify the source account when present. Show new, merge, attach, pick, roll, duplicate, unrelated and unresolved rows with reasons. Preserve legitimate split fills, link dependent rows in the batch and require selection when multiple campaigns or groups qualify. A purchase on a previously closed ticker can start a new campaign.
 - Prefer complete history. An opening-balance CSV records an effective instant, long lots, open short credits, quantities, prior realized results and supporting notes per group. Mark incomplete history. Hold overlaps at or before that instant for reconciliation. Replace a snapshot only after explicit review of a matching reconstructed ledger. Do not add both.
 - Book ordinary expirations, assignments, exercises and related stock trades using actual events. Keep adjusted contracts, corporate actions and ambiguous stock allocations visible for manual reconciliation. Accept late history and corrections through additional CSVs. Match and confirm the affected original rows, preserving an audit trail. Reassignment can change grouping only. Preserve originals.
