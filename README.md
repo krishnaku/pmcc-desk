@@ -34,6 +34,18 @@ Run `npm run review:check` before review. It runs zero-warning ESLint, type chec
 
 GitHub Actions runs the same command on pull requests and pushes to main. To enforce it, require a pull request and the **Build and test** check on main after the workflow has run. The agent verdict is local. Review the browser walkthrough and the final diff before squash-merging and deleting the task branch.
 
+### After your first review
+
+Test the walkthrough in the task worktree. Tell Codex what needs to change or edit the task file **in that worktree**. For example, add a numbered round under `## Functional review` with each action and its expected result. Keep larger new features for separate tasks.
+
+From the main project chat, run the following command to apply the feedback.
+
+```text
+$task 1.0 resume
+```
+
+The coordinator reuses the task branch and its local edits, then repeats testing and independent review. Add `dry run only` to check which file and worktree it will use. After code review passes, the task stays open for your acceptance.
+
 ## Verify
 
 ```sh

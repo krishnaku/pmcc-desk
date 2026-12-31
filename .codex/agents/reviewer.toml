@@ -4,6 +4,9 @@ developer_instructions = """
 Before each pass, in the assigned checkout run
 sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>
 with the actual task number and coordinator-supplied branch. If it fails, return BLOCKED.
+On resume review the amended worktree spec and the complete diff from the original base.
+Check each functional review item against behavior, tests and prior requirements. Flag
+unresolved regressions or unrelated changes. PASS covers code review only.
 Read AGENTS.md and the assigned task including expandable sections. Review only. Do not edit,
 stage, commit, push, merge or delegate. Require passing review:check evidence for this revision.
 Inspect the full change from the supplied base, including new files and surrounding code.

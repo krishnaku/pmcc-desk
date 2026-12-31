@@ -1,17 +1,31 @@
 ---
 name: task
-description: Run one approved PMCC Desk implementation task by number through the implementer, automated checks and independent review. Use for task execution, not planning, skill setup or questions about the pipeline.
+description: Start or resume one approved PMCC Desk task by number after functional feedback or interruption through the implementer, automated checks and independent review. Use for task execution, not planning, skill setup or questions about the pipeline.
 ---
 
 # Execute one PMCC Desk task
 
-Treat a direct request such as `$task 1.0` as authorization to begin that task locally. The primary agent coordinates. Assigned implementers and reviewers follow only their assigned role.
+The primary agent coordinates. Assigned agents perform only their role.
+
+| Command | Action |
+| --- | --- |
+| `$task 1.0` | Start the approved task locally. If already active, reuse its checkout using the resume procedure. |
+| `$task 1.0 resume` | Continue existing work, including owner feedback. Never create a replacement branch or worktree. |
+| Either command with `dry run only` | Report checkout, spec, pending amendments, model settings and blockers. No edits, delegation or execution. |
 
 ## Resolve the task
 
-1. From the PMCC Desk repository root, read `AGENTS.md`, especially **Task pipeline**. Treat the number as text, preserving every digit. In `specs/tasks/`, require exactly one `Task-<number>-<slug>.md` file. Match the literal number including the trailing hyphen delimiter. For example, `1.0` selects `Task-1.0-setup-brokerage.md` and cannot match `1.01`. Never choose a nearby number or start the next task.
-2. If the request lacks a unique task, list available task numbers and titles and ask which to run before changing anything. A request to explain or dry-run the skill ends after a read-only preflight.
-3. Read the entire task including collapsed sections. Check prerequisites, branch, worktrees and local changes. Announce the selected goal and how the owner will verify it. Do not require another confirmation for a clear execution request.
+1. Read the coordinator’s repository `AGENTS.md`. Use task numbers literally, including every digit. If unclear, list available tasks and ask which to run. Questions and requests to record feedback alone never start implementation.
+2. Check clean main as described below. For a new task resolve exactly one `specs/tasks/Task-<number>-<slug>.md` on main. Check for an existing task branch first. If a branch exists without an accessible checkout, report BLOCKED.
+3. For resume, run `sh .agents/skills/task/scripts/resolve-resume.sh <number>` from the coordinator checkout. Use the returned worktree and spec paths, including local edits. Stop on missing or ambiguous results. Verify the actual branch, original base from the prior handoff or branch creation reflog, and prior work. Never substitute today’s main tip for the original base.
+4. Read the full selected spec including collapsed sections. Check prerequisites and local changes. Announce the goal and verification steps. A direct start or resume command authorizes local execution.
+
+## Functional review
+
+- Keep the task open after code review. For owner feedback, follow **Functional review** in the coordinator’s `AGENTS.md`. Edit the task worktree only. Preserve earlier rounds, all implementation changes and unrelated edits.
+- On resume, read the current requirements, review entries and acceptance checks from the worktree. Include owner changes made directly to the spec, even without a review heading. Reconcile them with prior findings and the original scope. Ask only about genuine conflicts. Record new feedback supplied with a resume request before delegating.
+- Send the current spec path, amendments, previous findings and regression expectations to both agents. Use the coordinator’s current role instructions explicitly if the worktree predates this workflow. A prior PASS cannot cover a changed spec or implementation.
+- If already awaiting acceptance with no new requirements, outstanding findings or changed files since the reviewed snapshot, return the walkthrough. Never invent changes. If evidence is missing, reverify before claiming PASS.
 
 ## Select agents before creating a branch
 
@@ -29,11 +43,11 @@ Read the approved task’s opening YAML frontmatter. Resolve `implementer` and `
 
 ## Coordinate the work
 
-Follow the project pipeline in `AGENTS.md`. Use the committed task and pipeline files. Never copy credentials, private exports or databases.
+Follow the project pipeline in `AGENTS.md`. Use the selected task file and current coordinator instructions. Never copy credentials, private exports or databases.
 
 - Delegate to the implementer using `.codex/agents/implementer.toml`. Give the agent the absolute checkout and task paths, baseline, scope and required checks.
 - Require a clean `npm run review:check` and the task-specific checks on the current changes before requesting review. Return failures to the implementer.
 - Freeze edits during review. Delegate to a separate reviewer using `.codex/agents/reviewer.toml`. Supply the full task diff, new files, check evidence and previous findings.
 - On CHANGES_REQUESTED, return findings to the implementer and repeat verification and review. On BLOCKED, resolve the cause or report the concrete blocker. Only an independent PASS on the unchanged result completes review.
 
-Hand back the branch and checkout, outcome, review rounds, verification results, remaining risks and browser walkthrough. Leave the work available for owner acceptance. Do not commit, publish, open a PR or merge without separate authorization.
+After PASS report **Awaiting functional review**. Include branch, checkout, original base, task file, review rounds, checks, changes since last review, risks and a browser walkthrough for the amended behavior. Keep the worktree available and show the exact resume command. Only explicit owner acceptance closes functional review. Do not commit, publish, open a PR or merge without separate authorization.

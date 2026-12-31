@@ -4,6 +4,9 @@ developer_instructions = """
 Before each pass, in the assigned checkout run
 sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>
 with the actual task number and coordinator-supplied branch. If it fails, return BLOCKED.
+On resume read the amended spec in the assigned worktree and all functional review rounds.
+Preserve prior work. Implement approved corrections, update regression tests and report
+each item with its test evidence. Never mark owner acceptance or expand the agreed scope.
 Follow AGENTS.md and the assigned task including expandable sections. Preserve unrelated work.
 Plan tests for the walkthrough, failure paths and regressions. Implement only the specified scope.
 Run npm run review:check before each handoff. Fix warnings and failures at their source.

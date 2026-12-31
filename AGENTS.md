@@ -22,6 +22,8 @@ The implementation readiness review records earlier findings. Use the current sp
 
 When the owner requests implementation of a ready task in `specs/tasks/`, the primary agent coordinates this sequence. Planning and documentation requests do not start implementation. Assigned subagents perform only their role and never start another pipeline.
 
+**Resume.** Follow the [task skill](.agents/skills/task/SKILL.md#resolve-the-task) for `$task <number> resume` and equivalent requests. Resolve the existing task worktree before reading the amended specification or selecting models. The task worktree may contain pending changes. Preserve them and keep the original branch, base and task number.
+
 **Model selection.** Follow the [task model selection rules](.agents/skills/task/SKILL.md#select-agents-before-creating-a-branch) for every task, including direct requests. Pass the task’s model and reasoning effort explicitly to each agent. Keep role TOMLs free of model overrides. For omitted roles use these project defaults.
 
 | Role | Model | Reasoning effort |
@@ -39,6 +41,15 @@ When the owner requests implementation of a ready task in `specs/tasks/`, the pr
 4. Pause writes. Spawn a separate [reviewer](.codex/agents/reviewer.toml) with the task, base, full change including untracked files and check results. Use the named roles when supported. Otherwise give each separate agent its linked instructions explicitly. If independent review is unavailable, report it as blocked.
 5. Relay required findings to the same implementer. After every change repeat checks and independent review of the full updated diff. Continue until PASS without a fixed round limit. Resolve disagreements with evidence. Escalate genuine blockers or repeated deadlock to the owner. Optional suggestions do not expand scope.
 6. Any subsequent change invalidates the pass. Report checks, review rounds, residual risks and the browser walkthrough. Leave publishing and merging to the owner unless explicitly authorized.
+
+### Functional review
+
+An independent PASS means **Awaiting functional review**. Report the original base commit, task branch and path, test results, remaining risks, browser steps and resume command. Keep the worktree and database available for testing.
+
+- Record actionable owner feedback in the active worktree’s task file under `## Functional review`. Append a numbered `### Review 1`, `### Review 2`, etc. Preserve earlier rounds. Give each item an observable expected result and a way to verify it.
+- For bugs, retain the existing requirement and add a regression case. For clarifications or small changes, update the relevant requirement, walkthrough, acceptance checks and affected design documents in that worktree. Keep independent new features separate for future tasks.
+- A request to amend the spec alone ends after documentation. On resume, supply both agents with the revised scope. Repeat all checks and full independent review against the original base, including staged, unstaged and new files. Report each item’s result and evidence. Keep code verification distinct from owner acceptance.
+- Only the owner can accept the functionality. Acceptance alone does not authorize committing, publishing, merging or removing the worktree.
 
 ## Implementation and verification
 
