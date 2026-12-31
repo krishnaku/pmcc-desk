@@ -22,16 +22,16 @@ The implementation readiness review records earlier findings. Use the current sp
 
 When the owner requests implementation of a ready task in `specs/tasks/`, the primary agent coordinates this sequence. Planning and documentation requests do not start implementation. Assigned subagents perform only their role and never start another pipeline.
 
-**Model selection.** Follow the [execute-task model selection rules](.agents/skills/execute-task/SKILL.md#select-agents-before-creating-a-branch) for every task, including direct requests. Pass the task’s model and reasoning effort explicitly to each agent. Keep role TOMLs free of model overrides. For omitted roles use these project defaults.
+**Model selection.** Follow the [task model selection rules](.agents/skills/task/SKILL.md#select-agents-before-creating-a-branch) for every task, including direct requests. Pass the task’s model and reasoning effort explicitly to each agent. Keep role TOMLs free of model overrides. For omitted roles use these project defaults.
 
 | Role | Model | Reasoning effort |
 | --- | --- | --- |
 | Implementer | `gpt-6.2-sol` | `high` |
 | Reviewer | `gpt-6.3-astra` | `high` |
 
-**Require a clean local main before starting or resuming any task.** Run `sh .agents/skills/execute-task/scripts/check-main.sh` before creating any branch or worktree. Staged, unstaged or nonignored untracked changes block work. Report the blocker and preserve all files. Never auto-commit, stash or discard changes to pass this check.
+**Require a clean local main before starting or resuming any task.** Run `sh .agents/skills/task/scripts/check-main.sh` before creating any branch or worktree. Staged, unstaged or nonignored untracked changes block work. Report the blocker and preserve all files. Never auto-commit, stash or discard changes to pass this check.
 
-**Each task must have its own branch** named `task/<number>-<slug>`. The coordinator and both agents must run `sh .agents/skills/execute-task/scripts/check-branch.sh <number> <assigned-branch>` in the assigned checkout before each handoff or pass. This also checks main. Any failure blocks implementation and review.
+**Each task must have its own branch** named `task/<number>-<slug>`. The coordinator and both agents must run `sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>` in the assigned checkout before each handoff or pass. This also checks main. Any failure blocks implementation and review.
 
 1. Read the approved task. Record the base revision and create the task branch from current `main`, or resume the same task’s existing branch. Keep main checked out and use a dedicated worktree for each task. Preserve the owner’s work. Ensure the task and role files are available in the checkout.
 2. Spawn a separate [implementer](.codex/agents/implementer.toml) as sole writer. Give it the task path, base revision, checkout and regression requirements. Wait for the implementation and tests.

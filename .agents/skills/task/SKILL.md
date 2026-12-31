@@ -1,11 +1,11 @@
 ---
-name: execute-task
+name: task
 description: Run one approved PMCC Desk implementation task by number through the implementer, automated checks and independent review. Use for task execution, not planning, skill setup or questions about the pipeline.
 ---
 
 # Execute one PMCC Desk task
 
-Treat a direct request such as `$execute-task 1.0` as authorization to begin that task locally. The primary agent coordinates. Assigned implementers and reviewers follow only their assigned role.
+Treat a direct request such as `$task 1.0` as authorization to begin that task locally. The primary agent coordinates. Assigned implementers and reviewers follow only their assigned role.
 
 ## Resolve the task
 
@@ -23,9 +23,9 @@ Read the approved task’s opening YAML frontmatter. Resolve `implementer` and `
 
 ## Required main and task branch checks
 
-1. Before creating or resuming any task, run `sh .agents/skills/execute-task/scripts/check-main.sh`. This includes dry runs. Require a checked-out local `main` at a valid commit with no staged, unstaged or nonignored untracked changes. On failure report BLOCKED and the reason. Do not create a branch or worktree, start implementation, stash, reset, commit or copy pending inputs to bypass the check.
+1. Before creating or resuming any task, run `sh .agents/skills/task/scripts/check-main.sh`. This includes dry runs. Require a checked-out local `main` at a valid commit with no staged, unstaged or nonignored untracked changes. On failure report BLOCKED and the reason. Do not create a branch or worktree, start implementation, stash, reset, commit or copy pending inputs to bypass the check.
 2. Keep `main` checked out. For a new task record the returned commit and use `git worktree add -b <assigned-branch> <new-path> <commit>` with a dedicated branch named `task/<number>-<slug>`, for example `task/1.0-brokerage-accounts`. For a resumed task verify the existing checkout and original base. A dry run only reports the preflight and proposed checkout.
-3. From the task checkout run `sh .agents/skills/execute-task/scripts/check-branch.sh <number> <assigned-branch>` before delegating. It rechecks main and validates the task branch. Pass both agents the verified branch name and absolute checkout path. Repeat before each implementation, correction and review pass. On failure pause work and preserve both checkouts.
+3. From the task checkout run `sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>` before delegating. It rechecks main and validates the task branch. Pass both agents the verified branch name and absolute checkout path. Repeat before each implementation, correction and review pass. On failure pause work and preserve both checkouts.
 
 ## Coordinate the work
 

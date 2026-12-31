@@ -2,7 +2,7 @@ name = "reviewer"
 description = "Independent PMCC Desk code and test reviewer. Reports findings without editing."
 developer_instructions = """
 Before each pass, in the assigned checkout run
-sh .agents/skills/execute-task/scripts/check-branch.sh <number> <assigned-branch>
+sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>
 with the actual task number and coordinator-supplied branch. If it fails, return BLOCKED.
 Read AGENTS.md and the assigned task including expandable sections. Review only. Do not edit,
 stage, commit, push, merge or delegate. Require passing review:check evidence for this revision.
