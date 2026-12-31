@@ -7,7 +7,7 @@
 
 PMCC Desk helps one investor manage Poor Man’s Covered Calls across brokerage accounts. A campaign starts with a long call series and may include several simultaneous short calls. The daily workflow answers three questions. Which positions need attention? What can I sell against available contracts? At what net credit would I close each diagonal?
 
-**CSV is the only source of financial data in the first release.** Start from an empty database with an unmodified supported transaction export. Import initial trades and subsequent activity the same way. The owner can select files, accounts, baskets and proposed matches, then confirm. No typing, spreadsheet preparation, opening trade form or brokerage login is required for this workflow. Journal notes, account labels and policy settings are optional user input.
+**CSV is the only source of financial data in the first release.** Start from an empty database with an unmodified supported transaction export. Import initial trades and subsequent activity the same way. The owner can select files, accounts, portfolios and proposed matches, then confirm. No typing, spreadsheet preparation, opening trade form or brokerage login is required for this workflow. Journal notes, account labels and policy settings are optional user input.
 
 Develop locally using Next.js, TypeScript, Tailwind, Drizzle and SQLite. Preserve single-owner authenticated cloud access with Turso, responsive desktop, tablet and mobile views, automated backups and restore. Local operation needs no cloud configuration.
 
@@ -24,19 +24,21 @@ Support raw Tastytrade transaction exports through a dedicated reader. Keep busi
 
 | Entity | Ownership and behavior |
 | --- | --- |
-| Brokerage account | Created with a generated nickname and optional brokerage label or masked reference. Owns recorded executions and one or more baskets. Deduplicate across the entire account. |
-| Portfolio / basket | A logical grouping inside one account. Reassign a campaign within that account with a recorded reason. Its fills retain their identities. |
+| Brokerage account | Created with a generated nickname and optional brokerage label or masked reference. Owns recorded executions and one or more portfolios. Deduplicate across the entire account. |
+| Portfolio | Belongs to one brokerage account and holds campaigns. Select a portfolio when importing. Reassign a campaign to another portfolio in the same account with a recorded reason. Its fills retain their identities. |
 | Strategy history | Links successive LEAP generations on the same underlying. Show cumulative P&L alongside independent campaigns. Only include generations visible within the selected scope. |
-| Campaign | One basket, underlying and long option series. Merge additional purchases of the identical series by default, preserving lots. Staging can create a separate campaign. A long roll starts a linked successor with fresh basis, return denominator and dates. |
+| Campaign | One portfolio, underlying and long option series. Merge additional purchases of the identical series by default, preserving lots. Staging can create a separate campaign. A long roll starts a linked successor with fresh basis, return denominator and dates. |
 | Purchase lot | Preserve quantity, actual opening debit, date and entry spot per purchase. Campaign entry is a quantity-weighted summary. |
-| Contract group | Track the long contracts sharing an entry cost and the same realized premium history. A group has at most one active short series. Split groups to represent partial coverage, partial closes, different strikes or expirations. A common short execution can cover multiple groups via explicit allocations within a campaign. Flag cross-basket splits for reconciliation. |
+| Contract group | Track the long contracts sharing an entry cost and the same realized premium history. A group has at most one active short series. Split groups to represent partial coverage, partial closes, different strikes or expirations. A common short execution can cover multiple groups via explicit allocations within a campaign. Flag cross-portfolio splits for reconciliation. |
 | Diagonal | One covered group and its current short, matched one-to-one. Calculate and close each independently. An uncovered group retains its own history. |
+
+A future **basket** is a reporting label that can group securities within a portfolio. It leaves portfolio assignments, trade matching and account-level deduplication intact.
 
 Only committed CSV data and audited decisions about its allocation or supersession change positions. A quote, alert, calculated GTC price or expected expiration never changes the ledger. Flag excess shorts and carry stock resulting from exercise or assignment until resolved. Close a campaign only when all options and associated stock are flat and reconciliation is complete.
 
 ## 3. Main workflows
 
-1. **Import CSV.** Drop one or more CSV files, confirm the detected format, target account and basket, review exceptions, then commit. On first use offer a generated account label and default basket with one click. Remember confirmed mappings. Stage successive overlapping exports without requiring date ranges or edited files.
+1. **Import CSV.** Drop one or more CSV files, confirm the detected format, target account and portfolio, review exceptions, then commit. On first use offer a generated account label and default portfolio with one click. Remember confirmed mappings. Stage successive overlapping exports without requiring date ranges or edited files.
 2. **Decide.** Review exceptions and harvest targets, inspect coverage and individual groups, run a short-call screen or choose to wait. Record a rationale and set a review date or trigger.
 3. **Act.** Copy a calculated limit or alert condition for use in the brokerage platform. Place orders and configure notifications there. Check existing short-only GTC orders before a diagonal exit. Import the next transaction CSV to reflect fills.
 4. **Review risk and history.** Drill into active exposure or compare closed campaigns and linked generations. Download the selected scope as CSV or Excel.
@@ -60,17 +62,17 @@ Only committed CSV data and audited decisions about its allocation or supersessi
         <span>PMCC Desk</span>
       </div>
 
-      <!-- Portfolio Switcher + Add Basket Modal Trigger -->
+      <!-- Portfolio Switcher + Add Portfolio Modal Trigger -->
       <div class="flex items-center gap-1.5">
         <div class="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1">
           <select aria-label="Portfolio switcher" class="bg-transparent text-xs text-zinc-100 focus:outline-none">
             <option value="ALL">All Portfolios (2)</option>
-            <option value="AC-MAIN">Main — all baskets</option>
+            <option value="AC-MAIN">Main — all portfolios</option>
             <option value="PF-CORE">Core Sectors (Main)</option>
-            <option value="PF-BASKET2">Defensives &amp; Growth</option>
+            <option value="PF-DEFENSIVES">Defensives &amp; Growth</option>
           </select>
         </div>
-        <button type="button" title="Add portfolio basket" class="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300">+</button>
+        <button type="button" title="Add portfolio" class="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300">+</button>
       </div>
 
       <!-- 3 Core Views -->
@@ -94,7 +96,7 @@ Only committed CSV data and audited decisions about its allocation or supersessi
   <div class="max-w-7xl mx-auto px-4 py-1.5 flex items-center justify-between text-[11px] text-zinc-400">
     <div class="truncate">
       <span class="text-zinc-500 uppercase mr-1.5">Scope:</span>
-      <span>Consolidated roll-up across 2 portfolios / security baskets</span>
+      <span>Consolidated roll-up across 2 portfolios</span>
     </div>
     <div class="font-mono text-zinc-500 shrink-0">4 active • 8 archived</div>
   </div>
@@ -383,10 +385,10 @@ Only committed CSV data and audited decisions about its allocation or supersessi
         <select aria-label="Brokerage account"><option>Main</option></select>
       </label>
       <label class="flex flex-col gap-1.5 text-xs">
-        <span class="text-zinc-400">Default basket</span>
+        <span class="text-zinc-400">Default portfolio</span>
         <select class="rounded-lg bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-zinc-100">
           <option value="PF-CORE">Core Sectors (Main)</option>
-          <option value="PF-BASKET2">Defensives &amp; Growth</option>
+          <option value="PF-DEFENSIVES">Defensives &amp; Growth</option>
         </select>
       </label>
       <div class="flex flex-col gap-1.5 text-xs">
@@ -464,7 +466,7 @@ The inspector expands into a group table with quantity, purchase lot, short seri
 
 ### 5.1 Navigation and scope
 
-Switch among All Portfolios, one brokerage account and one basket. Group the consolidated queue by account then basket, the account queue by basket, and show a flat queue for one basket. Collapsible headers show active count, campaigns requiring action and active capital. Display both full counts and filtered counts when filtering. Creating a basket requires an account and selects the new basket for views and imports. Clear any out-of-scope selection on scope changes.
+Switch among All Portfolios, one brokerage account and one portfolio. Group the consolidated queue by account then portfolio, the account queue by portfolio, and show a flat queue for one portfolio. Collapsible headers show active count, campaigns requiring action and active capital. Display both full counts and filtered counts when filtering. Creating a portfolio requires an account and selects the new portfolio for views and imports. Clear any out-of-scope selection on scope changes.
 
 ### 5.2 Daily decisions
 
@@ -520,11 +522,11 @@ Show short buyback and diagonal exit limits independently. Harvest calculations 
 
 ### 5.6 Risk, history and downloads
 
-Capital & Risk includes active campaigns only. Show allocated long debit, concentration, open campaign net P&L, net theta with components, weighted extrinsic paid, basis and coverage. Show stock exposure separately so a zero-LEAP campaign with stock remains visible. Show account and basket columns in consolidated scope and basket in account scope. A row opens the inspector.
+Capital & Risk includes active campaigns only. Show allocated long debit, concentration, open campaign net P&L, net theta with components, weighted extrinsic paid, basis and coverage. Show stock exposure separately so a zero-LEAP campaign with stock remains visible. Show account and portfolio columns in consolidated scope and portfolio in account scope. A row opens the inspector.
 
 Historical groups closed campaigns by ticker, supports sector filtering and expandable leg history, and defaults to XIRR with a CAGR toggle. Show closed count and archived realized P&L. A linked timeline can also show active successors, clearly separating their current P&L from archived totals. No cross-scope leakage or double-counting linked campaigns.
 
-**Export CSV** and **Export Excel** download the current report for the selected scope and filters, independent of collapsed rows. Include a generation time, reporting currency, masked account, basket, stable identifiers, metric units and freshness/completeness where applicable. CSV is a flat report. Excel is an .xlsx workbook with the same report and relevant group or leg detail. Keep the source database unchanged. Exclude secrets and private notes by default. Downloads are reports, separate from automatic backups.
+**Export CSV** and **Export Excel** download the current report for the selected scope and filters, independent of collapsed rows. Include a generation time, reporting currency, masked account, portfolio, stable identifiers, metric units and freshness/completeness where applicable. CSV is a flat report. Excel is an .xlsx workbook with the same report and relevant group or leg detail. Keep the source database unchanged. Exclude secrets and private notes by default. Downloads are reports, separate from automatic backups.
 
 ## 6. Calculation contract
 
@@ -591,8 +593,8 @@ Use trade dates in the exchange calendar. Holding days = max(1, close date − o
 
 Tests 1–12 retain the original workflow numbering with updated behavior. Tests 13–24 cover the additional release requirements.
 
-1. **Grouping.** Collapse a basket within an account and verify counts, capital and action totals stay correct.
-2. **Scope.** Switch all → account → basket across all views. No hidden selection or totals leak from another scope.
+1. **Grouping.** Collapse a portfolio within an account and verify counts, capital and action totals stay correct.
+2. **Scope.** Switch all → account → portfolio across all views. No hidden selection or totals leak from another scope.
 3. **Selection.** All, Action and No Short filter correctly, including partial coverage. Selecting a row loads its groups and journal.
 4. **Contingency.** Save text, reload, simulate a failed save and retry without losing edits.
 5. **Journal.** Append two notes, reload and verify newest first and no duplicates.
@@ -600,9 +602,9 @@ Tests 1–12 retain the original workflow numbering with updated behavior. Tests
 7. **Risk.** Exclude archived earnings, verify net theta and coverage, drill into the same campaign.
 8. **History.** Switch XIRR/CAGR for rows and totals. Verify closed count, linked timeline, exclusions and the 13/14-day boundary.
 9. **Import.** Stage a new XLK row with a previously imported XLI execution. Commit only XLK and focus it.
-10. **Replay.** Repeat in the same and another basket of the same account. Zero new positions. An independent account may reuse the execution ID.
+10. **Replay.** Repeat in the same and another portfolio of the same account. Zero new positions. An independent account may reuse the execution ID.
 11. **Disambiguation.** Pick the correct XLE campaign and contract groups. Reject over-allocation or stale matches.
-12. **Creation.** Add an account and basket, auto-select it and show an empty state.
+12. **Creation.** Add an account and portfolio, auto-select it and show an empty state.
 13. **Lots.** Verify all §6.5 examples, including closing one group, splitting a partially closed short and preserving unaffected bases.
 14. **Rolls.** Link a long successor, preserve independent returns and reconcile cumulative P&L. A short roll realizes only the old leg.
 15. **Lifecycle.** Verify worthless expiry, exercise, assignment, stock settlement and final archive. Route adjusted contracts to review.

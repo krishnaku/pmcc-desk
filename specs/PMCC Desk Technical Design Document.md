@@ -34,18 +34,22 @@ Use Drizzle migrations with the same libSQL dialect locally and remotely. `DB_UR
 
 ### 2.1 Types and keys
 
-Use opaque text IDs, UTC instants with original offset retained at import, ISO exchange dates, positive integer quantities and explicit sides. Default date interpretation to America/New_York when the source contract establishes exchange time. Quarantine ambiguous dates. Day arithmetic uses UTC midnight of the exchange date. Store USD as scaled integers (proposed millionths), compute using decimal arithmetic and send exact decimal values as strings. Persist fractional targets in basis points, e.g. 6500 → 0.65. Split monetary remainders deterministically across stable allocation IDs. Preserve exact totals. Reject overflow or unsupported precision at validation.
+Use SQLite `INTEGER PRIMARY KEY` for internal entity rows and matching integer foreign keys. Let SQLite assign row IDs. When PMCC Desk generates a reference intended to be stable outside the database, generate a UUID and store it in a separate unique text column such as `public_id`. Preserve those UUIDs through migrations and restores. Use them for durable API or export references. Broker IDs and source execution keys retain their original types and identity rules. Synthetic text keys are acceptable for fixtures, fixed configuration, or similarly clear exceptions. Explain the exception where it is used.
 
-All ledger descendants carry account identity. Enforce parent-child consistency using composite foreign keys such as `(account_id, campaign_id)` referencing a unique pair. Restrict destructive deletes. Account identity never depends on a mutable label. Store only masked identifiers for display. Apply visibility through the campaign's current basket when querying allocations.
+Use UTC instants with original offset retained at import, ISO exchange dates, positive integer quantities and explicit sides. Default date interpretation to America/New_York when the source contract establishes exchange time. Quarantine ambiguous dates. Day arithmetic uses UTC midnight of the exchange date. Store USD as scaled integers (proposed millionths), compute using decimal arithmetic and send exact decimal values as strings. Persist fractional targets in basis points, e.g. 6500 → 0.65. Split monetary remainders deterministically across stable allocation IDs. Preserve exact totals. Reject overflow or unsupported precision at validation.
+
+All ledger descendants carry account identity. Enforce parent-child consistency using composite foreign keys such as `(account_id, campaign_id)` referencing a unique pair. Restrict destructive deletes. Account identity never depends on a mutable label. Store only masked identifiers for display. Apply visibility through the campaign's current portfolio when querying allocations.
 
 ### 2.2 Relational model
 
 Columns below describe required data, including keys that must survive migrations. Add creation/update instants and revision counters where applicable.
 
+Reserve basket for a future reporting label applied to securities within a portfolio. Portfolio IDs continue to scope campaign assignments and import targets. Execution identity stays scoped to the brokerage account.
+
 | Tables | Data and invariants |
 | --- | --- |
-| `broker_accounts`, `portfolios` | Immutable local account ID, owner and nickname. Optional brokerage label and masked reference. No provider identifier is required. Basket references one account. Unique account and basket name pair. |
-| `strategies`, `campaigns` | Strategy belongs to account and ticker. Campaign stores basket, strategy, optional predecessor, long instrument, label, sector, open/close instants, OPEN/CLOSED, history completeness, contingency text and policy overrides. Require same strategy on predecessor, no cycles. |
+| `broker_accounts`, `portfolios` | Integer row IDs and unique UUID public references. Accounts have an owner, nickname, and optional brokerage label and masked reference. Portfolios reference accounts by integer ID. Portfolio names are unique within an account. |
+| `strategies`, `campaigns` | Strategy belongs to account and ticker. Campaign stores portfolio, strategy, optional predecessor, long instrument, label, sector, open/close instants, OPEN/CLOSED, history completeness, contingency text and policy overrides. Require same strategy on predecessor, no cycles. |
 | `instruments` | Kind, underlying, right, strike, expiry, currency, multiplier and optional tick metadata. Key options by economic terms and deliverable, stocks by market and symbol. Store source symbols separately in `instrument_aliases` keyed by format and symbol. |
 | `imports`, `staged_rows` | Target account for ledger files, input kind, source format, file digest, header signature, mapping version, parse version, stage revision, normalized row payload, provenance, disposition, decisions, resolution, expiry and commit receipt. Protect staged records and expire unused payloads. |
 | `import_profiles` | Format, header signature, parser version, source-to-field mapping and last confirmed target. Allow selections from known columns and supported parsing conventions only. Never store invented values as defaults. |
@@ -76,12 +80,12 @@ On a partial close, split the matched group before posting the event. Apportion 
 - `replay(events, allocations, baseline, policyVersions)` returns lots, groups, open legs, stock, history and reconciliation items. New and existing imports use the same replay path.
 - `valueCampaign(state, observations, asOf)` returns group metrics, realized and marked components, net theta, completeness, quote ages, limits and usable ticks. Use valid bid/ask midpoints for open P&L, falling back to an explicitly dated imported mark for indicative valuation only. Price harvest signals using executable-side estimates per product §6.3.
 - `rankCalls(group, chain, settings, asOf)` returns eligible, excluded and incomplete lists with reasons and tie-break values. `evaluateRules(previous, metrics, date, policy)` emits transitions and next evaluation.
-- `summarize(scope, view, filters, metric, asOf)` powers UI and exports from one consistent snapshot. Include account/basket IDs and labels, strategy and campaign IDs, groups and closed history, coverage, review dates, trigger state, scope counts, missing-data counts and valuation timestamp.
+- `summarize(scope, view, filters, metric, asOf)` powers UI and exports from one consistent snapshot. Include account/portfolio IDs and labels, strategy and campaign IDs, groups and closed history, coverage, review dates, trigger state, scope counts, missing-data counts and valuation timestamp.
 - `solveXirr(flows)` aggregates same-date net flows. Require at least two dates and both signs. Use Newton from 0.15 for at most 100 iterations, relative residual tolerance 1e−7 and bounds [−0.99, 10]. Check for sign-change brackets and use bisection on a valid bracket if Newton fails. Report a reason and null for a degenerate, ambiguous, out-of-range or nonconvergent result. Never hide excluded campaigns.
 
 ## 5. HTTP contracts
 
-All routes below use `/api`. Resolve the local or authenticated hosted owner and authorize every selected resource. Use a single scope of ALL, account or basket for reads. Only concrete IDs for writes. Return `{ok:true,data}` or `{ok:false,error:{code,message,issues}}` except successful binary/text downloads. Use 400 for validation, 401/403 for access failures, 409 for stale decisions, 429 for throttling and 503 for unavailable dependencies.
+All routes below use `/api`. Resolve the local or authenticated hosted owner and authorize every selected resource. Use a single scope of ALL, account or portfolio for reads. Only concrete IDs for writes. Return `{ok:true,data}` or `{ok:false,error:{code,message,issues}}` except successful binary/text downloads. Use 400 for validation, 401/403 for access failures, 409 for stale decisions, 429 for throttling and 503 for unavailable dependencies.
 
 | Method and path | Inputs → response |
 | --- | --- |
@@ -90,7 +94,7 @@ All routes below use `/api`. Resolve the local or authenticated hosted owner and
 | POST `/imports/stage` | Multipart CSV files, optional target IDs and mapping profile → stage ID, revision, normalized previews, candidates, warnings and totals |
 | POST `/imports/commit` | Stage ID, revision, match selections and request ID → applied/skipped/review counts, new and updated IDs, focus view and ID |
 | POST `/reviews/{id}/resolve` | Staged CSV row IDs, resolution code, approved allocation choice and revision → reconciliation preview or confirmed audited result |
-| PATCH `/campaigns/{id}` | Revision plus metadata, basket, contingency text or harvest override → updated projection |
+| PATCH `/campaigns/{id}` | Revision plus metadata, portfolio, contingency text or harvest override → updated projection |
 | POST `/campaigns/{id}/journal`, `/groups/{id}/wait` | Note or review decision and date → entry and next state |
 | GET/PATCH `/settings` | Scope and validated overrides → effective settings and version |
 | POST `/campaigns/{id}/triggers`, PATCH `/triggers/{id}` | Rule or lifecycle command → state and next evaluation |
@@ -102,7 +106,7 @@ All routes below use `/api`. Resolve the local or authenticated hosted owner and
 
 ### 6.1 Contracts
 
-All economic inputs pass through the same CSV stage and commit boundary. Parse files on the server. Persist a source reference for every fact, including filename or masked label, file digest, row, format and mapping version. Each derived event references its source rows. Commit accepts only reviewed IDs and enumerated choices. Reject arbitrary event JSON, numeric field overrides or detached balance, quote and execution writes. The UI may propose a default account and basket, and must confirm ownership before commit. Quotes are keyed by instrument and observation time and can serve multiple accounts.
+All economic inputs pass through the same CSV stage and commit boundary. Parse files on the server. Persist a source reference for every fact, including filename or masked label, file digest, row, format and mapping version. Each derived event references its source rows. Commit accepts only reviewed IDs and enumerated choices. Reject arbitrary event JSON, numeric field overrides or detached balance, quote and execution writes. The UI may propose a default account and portfolio, and must confirm ownership before commit. Quotes are keyed by instrument and observation time and can serve multiple accounts.
 
 Support the following **neutral** headers and synthetic rows. These describe the normalized CSV formats. A native reader maps unmodified broker files without requiring these exact headers. Empty optional fields remain unknown. Parse decimal USD and exchange dates with explicit source timezone conventions.
 

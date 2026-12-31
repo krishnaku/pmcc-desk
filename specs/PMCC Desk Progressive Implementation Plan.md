@@ -17,7 +17,7 @@
 
 ### Stage 0 — Bootstrap and verify input contracts
 
-Create the Next.js/TypeScript/Tailwind app, Drizzle client, migrations, environment example and test runners. Ignore `fixtures/private/`, `data/`, WAL sidecars, credentials and backups before adding private files. Provide optional synthetic seeds with two accounts, multiple baskets, active and archived records. Implement `npm run db:migrate`, `npm run dev` and `npm run check`. Verify repeated migration on an empty scratch database and a successful local page load.
+Create the Next.js/TypeScript/Tailwind app, Drizzle client, migrations, environment example and test runners. Ignore `fixtures/private/`, `data/`, WAL sidecars, credentials and backups before adding private files. Provide optional synthetic seeds with two accounts, multiple portfolios, active and archived records. Implement `npm run db:migrate`, `npm run dev` and `npm run check`. Verify repeated migration on an empty scratch database and a successful local page load.
 
 Start with the synthetic transaction, position and market CSVs in design §§6.1–6.2. Add fixtures for split fills, rolls, partial coverage, stock events and separate accounts. Obtain redacted, unmodified-format Tastytrade exports including overlapping history. Validate headers, timestamps, fee signs, identifiers and representative event types. Record the supported variants. Missing samples block claims of native compatibility only. Continue building the neutral import path independently.
 
@@ -29,7 +29,7 @@ Implement header detection, versioned Tastytrade and neutral CSV readers, saved 
 
 ### Stage 2 — Account-scoped persistence, import and reconciliation
 
-Migrate accounts, baskets, linked campaigns, lots, groups, events, allocations, stock, opening balances, audit and review history. Implement file-only staging, audited commit and reconciliation for transactions, opening positions, observations and replacement files. Provide generated account and basket defaults. Reject direct financial writes and field overrides. Use real transactions. Verify same-account cross-basket deduplication and separate accounts with overlapping order IDs. Add a private local import and reconciliation script.
+Migrate accounts, portfolios, linked campaigns, lots, groups, events, allocations, stock, opening balances, audit and review history. Implement file-only staging, audited commit and reconciliation for transactions, opening positions, observations and replacement files. Provide generated account and portfolio defaults. Reject direct financial writes and field overrides. Use real transactions. Verify same-account cross-portfolio deduplication and separate accounts with overlapping order IDs. Add a private local import and reconciliation script.
 
 **Verify tests 9–16 through the API and database.** Include indistinguishable collisions, reverse file order, same-batch dependencies, concurrent commits, a stale preview, mid-batch rollback, adjusted contracts and cross-format reconciliation. Verify linked assignment/exercise and stock records from exported CSV rows. A reimport must preserve balances, row counts and journal links.
 
@@ -37,7 +37,7 @@ Migrate accounts, baskets, linked campaigns, lots, groups, events, allocations, 
 
 ### Stage 3 — Active workbench and user decisions
 
-Implement one CSV drawer for drag-and-drop, source detection, account defaults, exception-only review, immutable previews and confirmation. Add the scope switcher, basket creation and reassignment, grouped queue, group inspector and closed-short history. Add short GTC and diagonal target displays, coverage, wait/reassess, settings, contingency notes, structured triggers and journal. Include mobile and empty states.
+Implement one CSV drawer for drag-and-drop, source detection, account defaults, exception-only review, immutable previews and confirmation. Add the scope switcher, portfolio creation and reassignment, grouped queue, group inspector and closed-short history. Add short GTC and diagonal target displays, coverage, wait/reassess, settings, contingency notes, structured triggers and journal. Include mobile and empty states.
 
 **Verify tests 1–6, 9–17 and 19 through the available UI.** Check action counts, focus, partial coverage, independent harvesting and waiting, early recovery, persisted changes across reloads and failed-save recovery. Import snapshot CSVs for marks, bid/ask, Greeks and candidate calls. Show target calculations even without quotes. Exercise local alert instructions and the first half of tests 25 and 27 from an empty database. Carry full cross-view scope and exit focus tests into Stages 4–5.
 
