@@ -1,0 +1,2 @@
+as_of,group_ref,underlying,long_strike,long_expiry,quantity,multiplier,long_debit_total,prior_short_pnl,short_strike,short_expiry,short_credit_total,entry_spot
+2026-12-02T16:00:00-05:00,G1,XLI,135,2027-06-17,3,100,3300,0,150,2027-01-15,600,143

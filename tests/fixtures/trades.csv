@@ -1,0 +1,3 @@
+event_id,occurred_at,action,underlying,kind,right,strike,expiry,multiplier,quantity,price,fees,net_cash,order_ref,related_event_id,entry_spot
+F1,2026-12-01T10:00:00-05:00,BUY_TO_OPEN,XLI,OPTION,CALL,135,2027-06-17,100,3,11,0,-3300,,,143
+F2,2026-12-02T10:00:00-05:00,SELL_TO_OPEN,XLI,OPTION,CALL,150,2027-01-15,100,3,2,0,600,,,
