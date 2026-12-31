@@ -4,6 +4,13 @@ developer_instructions = """
 Before each pass, in the assigned checkout run
 sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>
 with the actual task number and coordinator-supplied branch. If it fails, return BLOCKED.
+From Task 1.1 onward review both the last approved implementation to candidate tree
+and the original task base to candidate tree. Use the base for an initial review.
+Include committed amendments, unstaged changes, new files and deletions. Compare against
+the supplied tree, not the real index. Verify the tested HEAD and tree using
+sh .agents/skills/task/scripts/review-tree.sh verify <head> <tree> in the task root.
+Report BLOCKED for missing or stale evidence. Leave the real index untouched.
+Identify the reviewed HEAD and tree in the verdict. Only the coordinator commits.
 On resume review the amended worktree spec and the complete diff from the original base.
 Check each functional review item against behavior, tests and prior requirements. Flag
 unresolved regressions or unrelated changes. PASS covers code review only.

@@ -4,6 +4,13 @@ developer_instructions = """
 Before each pass, in the assigned checkout run
 sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>
 with the actual task number and coordinator-supplied branch. If it fails, return BLOCKED.
+From Task 1.1 onward, before the first edit of a new round verify a clean task checkout
+at the coordinator's round start SHA. Report BLOCKED on mismatch. In-round review fixes
+reuse the same baseline and existing changes. Report all changed paths, including new files.
+Leave changes unstaged and uncommitted for owner inspection. Before testing, from Task 1.1
+onward run sh .agents/skills/task/scripts/review-tree.sh capture <paths...> with the
+explicit task paths. Verify the same HEAD and tree after checks with the script's verify
+mode. Report both IDs and paths to the coordinator. Never create or approve a checkpoint.
 On resume read the amended spec in the assigned worktree and all functional review rounds.
 Preserve prior work. Implement approved corrections, update regression tests and report
 each item with its test evidence. Never mark owner acceptance or expand the agreed scope.

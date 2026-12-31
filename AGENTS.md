@@ -22,7 +22,14 @@ The implementation readiness review records earlier findings. Use the current sp
 
 When the owner requests implementation of a ready task in `specs/tasks/`, the primary agent coordinates this sequence. Planning and documentation requests do not start implementation. Assigned subagents perform only their role and never start another pipeline.
 
-**Resume.** Follow the [task skill](.agents/skills/task/SKILL.md#resolve-the-task) for `$task <number> resume` and equivalent requests. Resolve the existing task worktree before reading the amended specification or selecting models. The task worktree may contain pending changes. Preserve them and keep the original branch, base and task number.
+**Resume and accept.** Follow the [task skill](.agents/skills/task/SKILL.md#resolve-the-task) for `$task <number> resume` and `$task <number> accept`. Resolve the existing task worktree before reading the amended specification or selecting models. The task worktree may contain pending changes. Preserve them and keep the original branch, base and task number.
+
+**Local checkpoints start with Task 1.1.** Follow the [checkpoint procedure](.agents/skills/task/SKILL.md#local-checkpoints) for direct requests and skill invocations. Task 1.0 remains on the previous workflow with no automatic commits. Dry runs never write.
+
+- After passing checks and independent review, save the reviewed HEAD, Git tree fingerprint and PASS evidence outside the working files as specified in the skill. Leave all implementation and feedback changes unstaged and uncommitted for the owner to inspect.
+- Only the coordinator may checkpoint on the assigned task branch, and only on explicit `resume` or `accept`. Verify the saved fingerprint before each commit. If code changed, block the checkpoint and require fresh checks and independent review. Preserve unexpected work.
+- On `resume`, allow only explicitly approved specification amendments beyond the reviewed tree. Commit the reviewed implementation first, then the amendments separately. Verify a clean task worktree before new implementation. Use the original task base and the last implementation checkpoint for independent review. In-round fixes reuse the round baseline.
+- On `accept`, require an exact fingerprint match with no pending amendments. Commit the verified result locally and report the accepted SHA. Verify each commit’s parent and tree. Never automatically commit to main, push, open a PR, merge or remove a worktree.
 
 **Model selection.** Follow the [task model selection rules](.agents/skills/task/SKILL.md#select-agents-before-creating-a-branch) for every task, including direct requests. Pass the task’s model and reasoning effort explicitly to each agent. Keep role TOMLs free of model overrides. For omitted roles use these project defaults.
 
@@ -31,25 +38,25 @@ When the owner requests implementation of a ready task in `specs/tasks/`, the pr
 | Implementer | `gpt-6.2-sol` | `high` |
 | Reviewer | `gpt-6.3-astra` | `high` |
 
-**Require a clean local main before starting or resuming any task.** Run `sh .agents/skills/task/scripts/check-main.sh` before creating any branch or worktree. Staged, unstaged or nonignored untracked changes block work. Report the blocker and preserve all files. Never auto-commit, stash or discard changes to pass this check.
+**Require a clean local main before starting, resuming or accepting any task.** Run `sh .agents/skills/task/scripts/check-main.sh` before creating any branch or worktree. Staged, unstaged or nonignored untracked changes block work. Report the blocker and preserve all files. Never auto-commit, stash or discard changes to pass this check.
 
 **Each task must have its own branch** named `task/<number>-<slug>`. The coordinator and both agents must run `sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>` in the assigned checkout before each handoff or pass. This also checks main. Any failure blocks implementation and review.
 
 1. Read the approved task. Record the base revision and create the task branch from current `main`, or resume the same task’s existing branch. Keep main checked out and use a dedicated worktree for each task. Preserve the owner’s work. Ensure the task and role files are available in the checkout.
-2. Spawn a separate [implementer](.codex/agents/implementer.toml) as sole writer. Give it the task path, base revision, checkout and regression requirements. Wait for the implementation and tests.
+2. Spawn a separate [implementer](.codex/agents/implementer.toml) as sole implementation writer. Give it the task path, base revision, checkout and regression requirements. Wait for the implementation and tests.
 3. Require passing `npm run review:check` evidence for the exact changes under review. No skipped required checks. On failure return diagnostics to the implementer before review. Never silence warnings or relax the gate to pass.
 4. Pause writes. Spawn a separate [reviewer](.codex/agents/reviewer.toml) with the task, base, full change including untracked files and check results. Use the named roles when supported. Otherwise give each separate agent its linked instructions explicitly. If independent review is unavailable, report it as blocked.
 5. Relay required findings to the same implementer. After every change repeat checks and independent review of the full updated diff. Continue until PASS without a fixed round limit. Resolve disagreements with evidence. Escalate genuine blockers or repeated deadlock to the owner. Optional suggestions do not expand scope.
-6. Any subsequent change invalidates the pass. Report checks, review rounds, residual risks and the browser walkthrough. Leave publishing and merging to the owner unless explicitly authorized.
+6. A PASS covers only the reviewed fingerprint. Save the evidence without staging or committing. Report checks, review rounds, residual risks and the browser walkthrough. Leave publishing and merging to the owner unless explicitly authorized.
 
 ### Functional review
 
-An independent PASS means **Awaiting functional review**. Report the original base commit, task branch and path, test results, remaining risks, browser steps and resume command. Keep the worktree and database available for testing.
+After independent PASS and fingerprint verification, report **Awaiting functional review**. Report the original base commit, task branch and path, test results, remaining risks, browser steps and the resume and accept commands. Keep the worktree and database available for testing.
 
 - Record actionable owner feedback in the active worktree’s task file under `## Functional review`. Append a numbered `### Review 1`, `### Review 2`, etc. Preserve earlier rounds. Give each item an observable expected result and a way to verify it.
 - For bugs, retain the existing requirement and add a regression case. For clarifications or small changes, update the relevant requirement, walkthrough, acceptance checks and affected design documents in that worktree. Keep independent new features separate for future tasks.
-- A request to amend the spec alone ends after documentation. On resume, supply both agents with the revised scope. Repeat all checks and full independent review against the original base, including staged, unstaged and new files. Report each item’s result and evidence. Keep code verification distinct from owner acceptance.
-- Only the owner can accept the functionality. Acceptance alone does not authorize committing, publishing, merging or removing the worktree.
+- A request to amend the spec alone leaves the documentation changes pending in the worktree. On resume, supply both agents with the revised scope. Repeat all checks and full independent review against the original base, including staged, unstaged and new files. Report each item’s result and evidence. Keep code verification distinct from owner acceptance.
+- Only the owner can accept the functionality. Only the explicit accept command authorizes the final local checkpoint. Publishing, merging and worktree removal require separate authorization.
 
 ## Implementation and verification
 

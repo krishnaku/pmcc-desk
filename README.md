@@ -34,17 +34,18 @@ Run `npm run review:check` before review. It runs zero-warning ESLint, type chec
 
 GitHub Actions runs the same command on pull requests and pushes to main. To enforce it, require a pull request and the **Build and test** check on main after the workflow has run. The agent verdict is local. Review the browser walkthrough and the final diff before squash-merging and deleting the task branch.
 
-### After your first review
+### Functional review and checkpoints from Task 1.1 onward
 
-Test the walkthrough in the task worktree. Tell Codex what needs to change or edit the task file **in that worktree**. For example, add a numbered round under `## Functional review` with each action and its expected result. Keep larger new features for separate tasks.
+After code review passes, inspect the unstaged changes in PyCharm’s **Local Changes** and try the browser walkthrough. The coordinator records a fingerprint of the reviewed files. Task 1.0 keeps its original workflow.
 
-From the main project chat, run the following command to apply the feedback.
+| Your decision | Command in the main project chat | Result |
+| --- | --- | --- |
+| Request changes | `$task 1.1 resume` | Save the reviewed implementation and approved spec amendments as separate local commits. Start the next round with a clean worktree. |
+| Accept the result | `$task 1.1 accept` | Save the exact reviewed implementation on the task branch and report the accepted commit. |
 
-```text
-$task 1.0 resume
-```
+For changes, describe your feedback in chat or edit the specification in the task worktree. Leave it uncommitted. Only approved spec amendments may differ on resume. Acceptance requires an exact match. Unexpected edits block the checkpoint. Changed code requires new checks and review.
 
-The coordinator reuses the task branch and its local edits, then repeats testing and independent review. Add `dry run only` to check which file and worktree it will use. After code review passes, the task stays open for your acceptance.
+Add `dry run only` for a read-only preflight. Neither command pushes, merges or deletes the worktree.
 
 ## Verify
 

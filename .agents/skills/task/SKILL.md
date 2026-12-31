@@ -1,6 +1,6 @@
 ---
 name: task
-description: Start or resume one approved PMCC Desk task by number after functional feedback or interruption through the implementer, automated checks and independent review. Use for task execution, not planning, skill setup or questions about the pipeline.
+description: Start, resume or accept one PMCC Desk task by number with independent review and verified local checkpoints. Use for task execution, not planning, skill setup or questions about the pipeline.
 ---
 
 # Execute one PMCC Desk task
@@ -9,23 +9,24 @@ The primary agent coordinates. Assigned agents perform only their role.
 
 | Command | Action |
 | --- | --- |
-| `$task 1.0` | Start the approved task locally. If already active, reuse its checkout using the resume procedure. |
-| `$task 1.0 resume` | Continue existing work, including owner feedback. Never create a replacement branch or worktree. |
-| Either command with `dry run only` | Report checkout, spec, pending amendments, model settings and blockers. No edits, delegation or execution. |
+| `$task 1.1` | Start a new task. For an active task, report its status and next command. Never implicitly checkpoint. |
+| `$task 1.1 resume` | Verify the last PASS, checkpoint the implementation and approved amendments separately, then implement the next round. |
+| `$task 1.1 accept` | Verify and checkpoint the final reviewed implementation, then mark the task accepted. |
+| Any command with `dry run only` | Report the preflight, checkout, spec, model settings, expected checkpoints and blockers. No writes, staging, commits or delegation. |
 
 ## Resolve the task
 
 1. Read the coordinator’s repository `AGENTS.md`. Use task numbers literally, including every digit. If unclear, list available tasks and ask which to run. Questions and requests to record feedback alone never start implementation.
 2. Check clean main as described below. For a new task resolve exactly one `specs/tasks/Task-<number>-<slug>.md` on main. Check for an existing task branch first. If a branch exists without an accessible checkout, report BLOCKED.
-3. For resume, run `sh .agents/skills/task/scripts/resolve-resume.sh <number>` from the coordinator checkout. Use the returned worktree and spec paths, including local edits. Stop on missing or ambiguous results. Verify the actual branch, original base from the prior handoff or branch creation reflog, and prior work. Never substitute today’s main tip for the original base.
+3. For resume or accept, run `sh .agents/skills/task/scripts/resolve-resume.sh <number>` from the coordinator checkout. Use the returned worktree and spec paths, including local edits. Stop on missing or ambiguous results. Verify the actual branch, original base from the prior handoff or branch creation reflog, and prior work. Never substitute today’s main tip for the original base.
 4. Read the full selected spec including collapsed sections. Check prerequisites and local changes. Announce the goal and verification steps. A direct start or resume command authorizes local execution.
 
 ## Functional review
 
 - Keep the task open after code review. For owner feedback, follow **Functional review** in the coordinator’s `AGENTS.md`. Edit the task worktree only. Preserve earlier rounds, all implementation changes and unrelated edits.
 - On resume, read the current requirements, review entries and acceptance checks from the worktree. Include owner changes made directly to the spec, even without a review heading. Reconcile them with prior findings and the original scope. Ask only about genuine conflicts. Record new feedback supplied with a resume request before delegating.
-- Send the current spec path, amendments, previous findings and regression expectations to both agents. Use the coordinator’s current role instructions explicitly if the worktree predates this workflow. A prior PASS cannot cover a changed spec or implementation.
-- If already awaiting acceptance with no new requirements, outstanding findings or changed files since the reviewed snapshot, return the walkthrough. Never invent changes. If evidence is missing, reverify before claiming PASS.
+- Send the current spec path, amendments, previous findings and regression expectations to both agents. Use the coordinator’s current role instructions explicitly if the worktree predates this workflow. A prior PASS covers only its recorded tree. Pending amendments require a new round before acceptance.
+- On resume, if already awaiting acceptance with no new requirements, outstanding findings or changed files since the reviewed snapshot, return the walkthrough. Never invent changes. If evidence is missing, reverify before claiming PASS.
 
 ## Select agents before creating a branch
 
@@ -37,17 +38,38 @@ Read the approved task’s opening YAML frontmatter. Resolve `implementer` and `
 
 ## Required main and task branch checks
 
-1. Before creating or resuming any task, run `sh .agents/skills/task/scripts/check-main.sh`. This includes dry runs. Require a checked-out local `main` at a valid commit with no staged, unstaged or nonignored untracked changes. On failure report BLOCKED and the reason. Do not create a branch or worktree, start implementation, stash, reset, commit or copy pending inputs to bypass the check.
+1. Before starting, resuming or accepting a task, run `sh .agents/skills/task/scripts/check-main.sh`. This includes dry runs. Require a checked-out local `main` at a valid commit with no staged, unstaged or nonignored untracked changes. On failure report BLOCKED and the reason. Do not create a branch or worktree, start implementation, stash, reset, commit or copy pending inputs to bypass the check.
 2. Keep `main` checked out. For a new task record the returned commit and use `git worktree add -b <assigned-branch> <new-path> <commit>` with a dedicated branch named `task/<number>-<slug>`, for example `task/1.0-brokerage-accounts`. For a resumed task verify the existing checkout and original base. A dry run only reports the preflight and proposed checkout.
 3. From the task checkout run `sh .agents/skills/task/scripts/check-branch.sh <number> <assigned-branch>` before delegating. It rechecks main and validates the task branch. Pass both agents the verified branch name and absolute checkout path. Repeat before each implementation, correction and review pass. On failure pause work and preserve both checkouts.
 
+## Local checkpoints
+
+Applies from Task 1.1 onward. Task 1.0 keeps its previous workflow with no automatic commits. Only explicit `resume` and `accept` authorize local task-branch commits. Leave implementation and spec edits **unstaged and uncommitted** during functional review. Never push, publish, merge or remove a checkout automatically.
+
+### Record a reviewed fingerprint
+
+1. Before implementation record the original task base and round start HEAD. Start each new round clean. Keep the same baseline for reviewer-requested fixes. Run the branch checks and use the assigned task root for every command below.
+2. Inspect the exact paths, including new files and deletions. Exclude private data and block unrelated work. Use `sh .agents/skills/task/scripts/review-tree.sh capture <paths...>` with explicit repository-relative file paths. It prints HEAD and a Git tree ID using a disposable index. Never stage changes in the real index during review.
+3. Bind passing checks to this fingerprint. Run `sh .agents/skills/task/scripts/review-tree.sh verify <head> <tree>` after testing, before review and again after PASS. The reviewer must name that same HEAD and tree. If content changes, repeat checks and review. Never regenerate a fingerprint to bypass a mismatch.
+4. Save the PASS evidence in the worktree-private file returned by `git rev-parse --git-path pmcc-task-review.json`. Record task, branch, original base, round, previous checkpoint, reviewed HEAD, tree, changed paths, check results and reviewer verdict. Report HEAD and tree in the chat handoff as a second reference. Do not store file contents. Keep the real index and worktree unchanged.
+
+### On resume or accept
+
+1. Resolve the existing worktree and verify clean main, assigned branch, task identity, baseline, PASS evidence and matching handoff. Do not trust a missing or conflicting record. If interrupted before PASS, resume only the known unfinished round with checks and review, without committing it. Never accept an unfinished round.
+2. Run `sh .agents/skills/task/scripts/review-tree.sh verify <head> <tree>` against the saved values. For **resume only**, append the exact owner-approved Markdown amendment paths under `specs/` after inspecting their diffs against the reviewed tree. The returned tree then includes those amendments. Confirm its diff against the reviewed tree contains only the approved changes. For **accept**, allow no exceptions. Pending amendments require resume.
+3. Block on unexpected changes, moved HEAD, staged files, unrelated paths, missing objects or invalid evidence. Preserve all work and report the differences. Require fresh checks and independent review for changed implementation before any checkpoint. Do not discard or silently include edits.
+4. Immediately before each commit repeat the branch check and fingerprint verification. Stage only the explicit changed paths from the approved tree with `git restore --source=<tree> --staged -- <paths...>`. This preserves working files, including later edits to a reviewed spec. Require `git write-tree` to equal the intended tree, HEAD to equal the expected parent and `git diff --cached --check` to pass. Inspect the staged diff. Never amend, reset, stash, bypass hooks or create empty commits.
+5. Commit the reviewed implementation first as `Task <number> - <summary>`. Confirm the parent and tree with `git rev-parse HEAD^ HEAD^{tree}`. Record the SHA. If this is a resume with amendments, verify the new HEAD against the saved implementation tree plus the approved spec paths. Require the result to equal the previously verified amended tree. Commit only that delta as `Task <number> review <round> - amend specification` and verify its parent and tree too.
+6. Require `git status --porcelain --untracked-files=all` to be empty. Record verified SHAs and checkpoint state in the private receipt. On partial failure report BLOCKED, preserve the current state and verify any existing commits before retrying. Never duplicate a checkpoint. If the reviewed tree already equals HEAD’s tree, reuse HEAD.
+7. **Resume** starts the next round at the clean checkpoint HEAD. **Accept** marks the verified revision accepted in the receipt, reports its SHA and ends without another implementation round. Repeated acceptance of that exact unchanged revision is a no-op.
+
 ## Coordinate the work
 
-Follow the project pipeline in `AGENTS.md`. Use the selected task file and current coordinator instructions. Never copy credentials, private exports or databases.
+Follow `AGENTS.md` and the selected task file. Never copy credentials, private exports or databases.
 
-- Delegate to the implementer using `.codex/agents/implementer.toml`. Give the agent the absolute checkout and task paths, baseline, scope and required checks.
-- Require a clean `npm run review:check` and the task-specific checks on the current changes before requesting review. Return failures to the implementer.
-- Freeze edits during review. Delegate to a separate reviewer using `.codex/agents/reviewer.toml`. Supply the full task diff, new files, check evidence and previous findings.
-- On CHANGES_REQUESTED, return findings to the implementer and repeat verification and review. On BLOCKED, resolve the cause or report the concrete blocker. Only an independent PASS on the unchanged result completes review.
+- Delegate implementation using `.codex/agents/implementer.toml`. Supply absolute checkout and spec paths, original base, round start SHA, scope and regression requirements.
+- Require passing `npm run review:check` and task-specific checks on the fingerprinted changes. Return failures to the implementer. Freeze writes during review.
+- Delegate independent review using `.codex/agents/reviewer.toml`. Supply the check evidence, fingerprint, new files and previous findings. Compare the candidate tree with both the original base and the previous implementation checkpoint, including intervening spec commits. Use the original base for the first round.
+- On CHANGES_REQUESTED, repeat verification and review after fixes. On BLOCKED, resolve or report the blocker. Only independent PASS on the unchanged result completes review.
 
-After PASS report **Awaiting functional review**. Include branch, checkout, original base, task file, review rounds, checks, changes since last review, risks and a browser walkthrough for the amended behavior. Keep the worktree available and show the exact resume command. Only explicit owner acceptance closes functional review. Do not commit, publish, open a PR or merge without separate authorization.
+After PASS save the fingerprint and report **Awaiting functional review**. Include branch, checkout, original base, prior checkpoints, test results, review rounds, risks, browser walkthrough and the exact resume and accept commands. Leave all current changes visible in Local Changes.
