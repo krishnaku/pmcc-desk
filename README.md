@@ -15,6 +15,25 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). The server listens on loopback. SQLite defaults to `data/pmcc-desk.db`. To use another file, set `DB_URL` in the shell or copy `.env.example` to `.env.local` and change the value. To create two synthetic accounts and three portfolios after migrating, run `npm run db:seed`.
 
+## Run an implementation task
+
+In a Codex chat for this project, enter the [execute-task skill](.agents/skills/execute-task/SKILL.md) and the task number.
+
+```text
+$execute-task 1.0
+```
+
+This starts [Task 1.0](specs/tasks/Task-1.0-setup-brokerage.md). Replace `1.0` with the exact task number for another task. Add `dry run only` to preview the selection without starting work.
+The [coordinator instructions](AGENTS.md#task-pipeline) route work to a writer, then an independent reviewer. The reviewer assesses design, behavior and test coverage. Required changes repeat the checks and review.
+
+**Start with a clean local `main`.** Run `sh .agents/skills/execute-task/scripts/check-main.sh` to verify it. The command prints the base commit on success. Pending staged, unstaged or nonignored untracked changes block the pipeline before branch creation.
+
+Each task requires its own short-lived branch, for example `task/1.0-brokerage-accounts`. The pipeline checks the assigned branch before implementation, fixes and review. Keep `main` checked out. Use one worktree per task and a separate scratch database. The implementer and reviewer inspect the same checkout in sequence. Start dependent tasks after the prerequisite merges.
+
+Run `npm run review:check` before review. It runs zero-warning ESLint, type checks, Vitest, a production build and Playwright. The strict build rejects nonzero exits and common diagnostic markers in both output streams. Inspect the log for unfamiliar warnings too.
+
+GitHub Actions runs the same command on pull requests and pushes to main. To enforce it, require a pull request and the **Build and test** check on main after the workflow has run. The agent verdict is local. Review the browser walkthrough and the final diff before squash-merging and deleting the task branch.
+
 ## Verify
 
 ```sh
