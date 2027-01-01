@@ -3,7 +3,7 @@
 **Version 1.4 · December 31, 2026**
 [Product specification v1.5](PMCC%20Desk%20Complete%20Specification.md) · [Technical design v1.4](PMCC%20Desk%20Technical%20Design%20Document.md)
 
-**Next increment after bootstrap is Stage 1.0.** The first milestone is a reconciled campaign reconstructed from CSV without any provider connection. The first usable standalone workbench arrives in Stage 3. The first hosted release ends after Stage 8. Each stage produces a runnable increment. Add any missing scripts in the stage that introduces them.
+**Next task is Task 1.1, development instrumentation.** Task 1.2 delivers the Stage 1.1 transaction preview. The first milestone is a reconciled campaign reconstructed from CSV without any provider connection. The first usable standalone workbench arrives in Stage 3. The first hosted release ends after Stage 8. Each stage produces a runnable increment. Add any missing scripts in the stage that introduces them.
 
 ## 1. Delivery rules
 
@@ -31,9 +31,15 @@ Build the read-only account list, creation form and owner-scoped list/create rou
 
 **Exit checks.** Starting without seed data, cancel setup, create one account, verify the home shortcut and return via All accounts to add a second at the same brokerage. Test list navigation and portfolio scope. Verify persistence after restart, owner isolation and rollback on portfolio creation failure. No CSV is required.
 
+### Development tooling — Record task history
+
+[Task 1.1 implementation and acceptance checks](tasks/Task-1.1-record-task-history.md)
+
+Complete this task after brokerage setup and before transaction previews. Capture task milestones from first specification through closure, decision and review history, and Codex request timestamps and token counts where available. Keep the records private and accessible after worktree cleanup. Verify the workflow on a local example, then use the tooling on Task 1.2 and refine it as PMCC adds features.
+
 ### Stage 1.1 — Parse and persist transaction CSV previews
 
-[Stage 1.1 implementation task and acceptance tests](tasks/Task-1.1-preview-transactions.md)
+[Task 1.2 implementation and acceptance tests](tasks/Task-1.2-preview-transactions.md)
 
 Use the Stage 1.0 account and portfolio UUIDs. Deliver a local round trip from an untouched Tastytrade history or neutral transaction CSV to a read-only database preview. Follow technical design §§2.3–2.4 and 6.1.1.
 
