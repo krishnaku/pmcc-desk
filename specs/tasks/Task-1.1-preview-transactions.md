@@ -17,7 +17,7 @@ reviewer:
 
 | Action | What you should see |
 | --- | --- |
-| Select the account. | The account name, expected format and a single-file picker appear. |
+| Open the account dashboard. | The preview uses this account. Show its name, expected format and a single-file picker. |
 | Choose the sample and preview it. | Each transaction appears in file order, with its original values, units and any warnings. |
 | Open an order with several legs. | All its rows appear together, including partial fills. |
 | Refresh or restart the app and reopen the preview. | The same rows and warnings appear without the file. |
@@ -34,7 +34,7 @@ Use one TypeScript service for the browser API and CLI. Keep readers in `src/inf
 <summary><strong>1. Choose the reader and validate the file</strong></summary>
 
 - Resolve `local-owner` on the server. Authorize the selected account and optional portfolio before parsing. Ignore filenames for identity. Reject caller-supplied ownership.
-- If no account is selected, direct the owner to account setup or selection. Uploads never create accounts or portfolios.
+- Use the open dashboard’s account UUID. Send a portfolio UUID only for a specific portfolio. All portfolios stays within the current account. If no account is selected, direct the owner to account setup or selection. Uploads never create accounts or portfolios.
 - Trim the brokerage label and compare case-insensitively. Use native history for Tastytrade and neutral for all others, including unlabeled accounts. Allow a one-time neutral choice.
 - Accept one UTF-8 file. Set and document a size limit. Support quoted commas, escaped quotes, embedded newlines, CRLF, LF and a missing final newline.
 - Match unique header names in any order against the selected reader version. See design §6.1 for neutral headers and §6.1.1 for the 21 native headers.

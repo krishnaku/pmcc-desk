@@ -27,9 +27,9 @@ Start with the synthetic transaction, position and market CSVs in design §§6.1
 
 [Stage 1.0 implementation task and acceptance tests](tasks/Task-1.0-setup-brokerage.md)
 
-Build the account picker, creation form and owner-scoped account list/create routes using the Stage 0 tables. Create the Default portfolio atomically with each account. Stop at account selection.
+Build the read-only account list, creation form and owner-scoped list/create routes using the Stage 0 tables. Create the Default portfolio atomically. Open the account dashboard from an account link or directly for a sole account. Scope the existing dashboard sections to that account and all or one of its portfolios.
 
-**Exit checks.** Starting without seed data, cancel setup, create two accounts at the same brokerage and switch between them. Verify persistence after restart, owner isolation and rollback on portfolio creation failure. No CSV is required.
+**Exit checks.** Starting without seed data, cancel setup, create one account, verify the home shortcut and return via All accounts to add a second at the same brokerage. Test list navigation and portfolio scope. Verify persistence after restart, owner isolation and rollback on portfolio creation failure. No CSV is required.
 
 ### Stage 1.1 — Parse and persist transaction CSV previews
 

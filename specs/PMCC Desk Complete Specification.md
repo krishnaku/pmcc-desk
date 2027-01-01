@@ -24,7 +24,7 @@ Support raw Tastytrade transaction exports through a dedicated reader. Keep busi
 
 | Entity | Ownership and behavior |
 | --- | --- |
-| Brokerage account | Created with a generated nickname and optional brokerage label or masked reference. Owns recorded executions and one or more portfolios. Deduplicate across the entire account. |
+| Brokerage account | Created with a suggested, editable account name and optional brokerage label or masked reference. Owns recorded executions and one or more portfolios. Deduplicate across the entire account. |
 | Portfolio | Belongs to one brokerage account and holds campaigns. Select a portfolio when importing. Reassign a campaign to another portfolio in the same account with a recorded reason. Its fills retain their identities. |
 | Strategy history | Links successive LEAP generations on the same underlying. Show cumulative P&L alongside independent campaigns. Only include generations visible within the selected scope. |
 | Campaign | One portfolio, underlying and long option series. Merge additional purchases of the identical series by default, preserving lots. Staging can create a separate campaign. A long roll starts a linked successor with fresh basis, return denominator and dates. |
@@ -38,7 +38,7 @@ Only committed CSV data and audited decisions about its allocation or supersessi
 
 ## 3. Main workflows
 
-1. **Import CSV.** Drop one or more CSV files, confirm the target account, its expected format and portfolio, review exceptions, then commit. Before the first upload, offer **Add brokerage account**. Choose Tastytrade, Schwab or Other and confirm a suggested nickname and default portfolio. Select the new account. On later imports offer existing accounts and the option to add another, including at the same brokerage. No credentials or account number are required. Remember confirmed mappings. Stage successive overlapping exports without requiring date ranges or edited files.
+1. **Open an account and import CSV.** Use the account list or go straight to the only account (§5.1). Create accounts with Tastytrade, Schwab or Other, a suggested account name and a Default portfolio. No credentials or account number are required. From the dashboard, import one or more files for the current account. Confirm the expected format and applicable portfolio, review exceptions and commit. Remember confirmed mappings. Stage overlapping exports without requiring date ranges or edited files.
 2. **Decide.** Review exceptions and harvest targets, inspect coverage and individual groups, run a short-call screen or choose to wait. Record a rationale and set a review date or trigger.
 3. **Act.** Copy a calculated limit or alert condition for use in the brokerage platform. Place orders and configure notifications there. Check existing short-only GTC orders before a diagonal exit. Import the next transaction CSV to reflect fills.
 4. **Review risk and history.** Drill into active exposure or compare closed campaigns and linked generations. Download the selected scope as CSV or Excel.
@@ -53,6 +53,8 @@ Only committed CSV data and audited decisions about its allocation or supersessi
 * **Icons:** Inline SVGs (zero external icon-pack dependency required).
 
 ### 4.2 Global Shell & Scope Strip
+
+This sketch illustrates later workbench controls. Follow §5.1 for the home page and account dashboard. Keep cross-account choices out of the account’s portfolio selector.
 
 ```html
 <header class="sticky top-0 z-20 border-b border-zinc-800 bg-zinc-950/95 backdrop-blur">
@@ -452,7 +454,7 @@ Only committed CSV data and audited decisions about its allocation or supersessi
 
 ### 4.7 CSV import from an empty account
 
-**Import CSV** is the primary action on the empty state and in the header. Accept drag-and-drop or file selection. Identify transactions, opening balances and market observations by headers. For transactions, reuse the selected account’s brokerage format across portfolios. Default Tastytrade to native history and accounts without a supported native reader to neutral CSV. Allow a one-time neutral selection. If headers disagree, show the expected format and let the owner check the account or file before staging. Offer a dropdown for ambiguous formats and click-to-map columns for compatible unfamiliar files. Reuse confirmed mappings only for matching headers. Never require reformatting a supported export or generating IDs by hand.
+**Import CSV** belongs on the account dashboard, including its empty campaign state. Use the current account and show it in the preview. The account list has no import controls. Accept drag-and-drop or file selection. Identify transactions, opening balances and market observations by headers. For transactions, reuse the selected account’s brokerage format across portfolios. Default Tastytrade to native history and accounts without a supported native reader to neutral CSV. Allow a one-time neutral selection. If headers disagree, show the expected format and let the owner check the account or file before staging. Offer a dropdown for ambiguous formats and click-to-map columns for compatible unfamiliar files. Reuse confirmed mappings only for matching headers. Never require reformatting a supported export or generating IDs by hand.
 
 Show a read-only preview with file and row references, signed cash, related roll or settlement legs, proposed campaigns, allocations, duplicate counts and unresolved rows. Expand exceptions first. Accept group suggestions, select another match or defer. No inline price, quantity, fee, date or quote edits. If a required fact is missing, identify the missing column or event and accept a replacement or additional CSV. Missing optional data leaves only dependent metrics unavailable.
 
@@ -466,7 +468,9 @@ The inspector expands into a group table with quantity, purchase lot, short seri
 
 ### 5.1 Navigation and scope
 
-Switch among All Portfolios, one brokerage account and one portfolio. Group the consolidated queue by account then portfolio, the account queue by portfolio, and show a flat queue for one portfolio. Collapsible headers show active count, campaigns requiring action and active capital. Display both full counts and filtered counts when filtering. Creating a portfolio requires an account and selects the new portfolio for views and imports. Clear any out-of-scope selection on scope changes.
+Home shows only account setup when empty, opens a sole account directly and otherwise displays the read-only Brokerage accounts table. Show **Add account** in the empty state or above the table. Use Account, Brokerage, Portfolios and Expected CSV format. Portfolios shows None, a single name or a count. Account links open the dashboard without a selection badge. **All accounts** always opens the list, including when there is just one account.
+
+Keep Active Campaigns, Capital & Risk and Historical on the account dashboard. Default **All portfolios** to that account alone. Allow narrowing to any one of its portfolios. Preserve scope in the URL. A later consolidated view across accounts is separate from the dashboard’s All portfolios option. Group the consolidated queue by account then portfolio, the account queue by portfolio, and show a flat queue for one portfolio. Collapsible headers show active count, campaigns requiring action and active capital. Display both full counts and filtered counts when filtering. Creating a portfolio requires an account and selects the new portfolio for views and imports. Clear any out-of-scope selection on scope changes.
 
 ### 5.2 Daily decisions
 

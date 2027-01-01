@@ -8,7 +8,7 @@ export const brokerAccounts = sqliteTable(
     id: integer("id").primaryKey(),
     publicId: text("public_id").notNull().unique().$defaultFn(randomUUID),
     ownerId: text("owner_id").notNull(),
-    nickname: text("nickname").notNull(),
+    accountName: text("account_name").notNull(),
     brokerageLabel: text("brokerage_label"),
     maskedReference: text("masked_reference"),
     createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
