@@ -74,6 +74,14 @@ For feedback or specification amendments, use plain `resume`. If you edited code
 
 Add `dry run only` for a read-only preflight. Publishing, merging and removing the worktree require separate authorization.
 
+### Close a merged task
+
+From the Codex session on `main`, use `$task 1.0 close` to remove the task worktree and its local branch. Use `$task 1.0 close dry run only` to preview the result. Remote branches are unaffected.
+
+From a shell, run `sh .agents/skills/task/scripts/close-task.sh 1.0` for the preview, or add `--apply` to close the task.
+
+The script requires the exact task tip to be in `main`'s history. It can discard the task's ignored SQLite database and sidecars under `data/`, local PyCharm files and generated build or test artifacts. It removes other untracked files only when their content and executable status match committed `main` at the same path. Tracked edits and all other local files block cleanup. Use the preview to identify data you want to keep.
+
 ## Verify
 
 ```sh

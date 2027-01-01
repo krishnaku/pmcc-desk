@@ -1,6 +1,6 @@
 ---
 name: task
-description: Start, resume or accept one PMCC Desk task by number with independent review and verified local checkpoints. Use for task execution, not planning, skill setup or questions about the pipeline.
+description: Start, resume, accept or close a PMCC Desk task by number. Run independent review and verified checkpoints during implementation, or clean up a merged worktree. Use for task execution, not planning, skill setup or questions about the pipeline.
 ---
 
 # Execute one PMCC Desk task
@@ -13,7 +13,14 @@ The primary agent coordinates. Assigned agents perform only their role.
 | `$task 1.1 resume` | Verify the last PASS, checkpoint the implementation and approved amendments separately, then implement the next round. |
 | `$task 1.1 resume --include-owner-edits` | Submit in-scope owner edits in the task worktree for fresh checks and independent review. Return for functional acceptance before checkpointing those edits. |
 | `$task 1.1 accept` | Verify and checkpoint the final reviewed implementation, then mark the task accepted. |
+| `$task 1.1 close` | Remove the merged task’s worktree and local branch after checking its files. |
 | Any command with `dry run only` | Report the preflight, checkout, spec, model settings, expected checkpoints and blockers. No writes, staging, commits or delegation. |
+
+## Close a merged task
+
+Handle `close` before the implementation steps. From the main checkout run `sh .agents/skills/task/scripts/close-task.sh <number>` to verify the target, merge and worktree state. A dry run ends there.
+
+A direct `$task <number> close` authorizes local cleanup of that task. If the preview passes, rerun the script with `--apply` and report the result. On failure report the blocker and preserve the worktree. The script can discard allowlisted ignored databases, IDE files and build artifacts. Other untracked files must match committed main at the same path. Preserve tracked changes and unexpected files. Never force removal, delete remote branches or start implementation as part of closing.
 
 ## Resolve the task
 
