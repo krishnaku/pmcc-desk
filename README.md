@@ -34,18 +34,19 @@ Run `npm run review:check` before review. It runs zero-warning ESLint, type chec
 
 GitHub Actions runs the same command on pull requests and pushes to main. To enforce it, require a pull request and the **Build and test** check on main after the workflow has run. The agent verdict is local. Review the browser walkthrough and the final diff before squash-merging and deleting the task branch.
 
-### Functional review and checkpoints from Task 1.1 onward
+### Functional review and local checkpoints
 
-After code review passes, inspect the unstaged changes in PyCharm’s **Local Changes** and try the browser walkthrough. The coordinator records a fingerprint of the reviewed files. Task 1.0 keeps its original workflow.
+After code review passes, inspect the unstaged changes in PyCharm’s **Local Changes** and try the browser walkthrough. The coordinator records a fingerprint of the reviewed files. Local checkpoint commits apply from Task 1.1 onward.
 
 | Your decision | Command in the main project chat | Result |
 | --- | --- | --- |
 | Request changes | `$task 1.1 resume` | Save the reviewed implementation and approved spec amendments as separate local commits. Start the next round with a clean worktree. |
+| Submit your own worktree edits for review | `$task 1.1 resume --include-owner-edits` | Run fresh checks and independent review on the in-scope edits. Return for functional review with edits unstaged. |
 | Accept the result | `$task 1.1 accept` | Save the exact reviewed implementation on the task branch and report the accepted commit. |
 
-For changes, describe your feedback in chat or edit the specification in the task worktree. Leave it uncommitted. Only approved spec amendments may differ on resume. Acceptance requires an exact match. Unexpected edits block the checkpoint. Changed code requires new checks and review.
+For feedback or specification amendments, use plain `resume`. If you edited code, tests or configuration directly, leave the edits unstaged and use `resume --include-owner-edits`. The same path works for Task 1.0 without automatic commits. Acceptance requires an exact match to the latest reviewed files.
 
-Add `dry run only` for a read-only preflight. Neither command pushes, merges or deletes the worktree.
+Add `dry run only` for a read-only preflight. Publishing, merging and removing the worktree require separate authorization.
 
 ## Verify
 
