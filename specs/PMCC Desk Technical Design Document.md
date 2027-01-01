@@ -48,7 +48,7 @@ Reserve basket for a future reporting label applied to securities within a portf
 
 | Tables | Data and invariants |
 | --- | --- |
-| `broker_accounts`, `portfolios` | Integer row IDs and unique UUID public references. Accounts have an owner, nickname, and optional brokerage label and masked reference. Portfolios reference accounts by integer ID. Portfolio names are unique within an account. |
+| `broker_accounts`, `portfolios` | Integer row IDs and unique UUID public references. Accounts have an owner, a required name (`account_name` in SQL, `accountName` in TypeScript and JSON), and optional brokerage label and masked reference. Use a forward migration to rename `broker_accounts.nickname` to `account_name` while preserving existing rows and relationships. Portfolios reference accounts by integer ID. Portfolio names are unique within an account. |
 | `strategies`, `campaigns` | Strategy belongs to account and ticker. Campaign stores portfolio, strategy, optional predecessor, long instrument, label, sector, open/close instants, OPEN/CLOSED, history completeness, contingency text and policy overrides. Require same strategy on predecessor, no cycles. |
 | `instruments` | Kind, underlying, right, strike, expiry, currency, multiplier and optional tick metadata. Key options by economic terms and deliverable, stocks by market and symbol. Store source symbols separately in `instrument_aliases` keyed by format and symbol. |
 | `imports`, `staged_rows` | Target account for ledger files, input kind, source format, file digest, header signature, mapping version, parse version, stage revision, normalized row payload, provenance, disposition, decisions, resolution, expiry and commit receipt. Protect staged records and expire unused payloads. |
@@ -65,7 +65,7 @@ Reserve basket for a future reporting label applied to securities within a portf
 
 Index campaign scope/status, canonical instrument, ordered account events, open groups, leg allocations, journal time, pending reviews and next trigger evaluation. Quote and aggregate fields must distinguish missing, stale and true zero.
 
-Stage 1.0 implements account creation and selection using the existing account and portfolio tables and §5 account routes. The expected format is display metadata until Stage 1.1.
+Stage 1.0 uses the existing tables and §5 account routes. Distinguish home, the explicit account list and the account dashboard in the URL. On the dashboard resolve the account UUID under the current owner and validate any portfolio UUID against that account. All portfolios uses account scope, never global ALL. Stage 1.1 passes that account UUID and only a specifically selected portfolio UUID to staging. The expected format is display metadata until Stage 1.1.
 
 ### 2.3 Transaction staging in Stage 1.1
 
@@ -112,8 +112,8 @@ All routes below use `/api`. Resolve the local or authenticated hosted owner and
 
 | Method and path | Inputs → response |
 | --- | --- |
-| GET `/accounts` | Current owner → accounts with public UUID, nickname, brokerage, expected transaction format and portfolio names and public UUIDs. Return an empty list on first run. |
-| POST `/accounts` | JSON with `brokerage` (Tastytrade, Schwab or Other) and optional `nickname` → created account and initial portfolio with public UUIDs. Resolve owner server-side, reject extra fields, store the canonical brokerage label, generate a distinct nickname when omitted and insert the account and a portfolio named Default in one transaction. Permit multiple accounts at one brokerage. |
+| GET `/accounts` | Current owner → accounts with public UUID, `accountName`, brokerage, expected transaction format and portfolio names and public UUIDs. Return an empty list on first run. |
+| POST `/accounts` | JSON with `brokerage` (Tastytrade, Schwab or Other) and optional `accountName` → created account including `accountName` and initial portfolio with public UUIDs. Resolve owner server-side, reject extra fields, store the canonical brokerage label, generate a distinct account name when omitted and insert the account and a portfolio named Default in one transaction. Permit multiple accounts at one brokerage. |
 | GET/POST `/portfolios` | Scoped list or create by parent with optional generated name → IDs and counts |
 | GET `/campaigns` | Scope, view, filter, metric, selection → scoped summary, rows, selection and as-of time |
 | POST `/imports/stage` | Multipart CSV files, optional target IDs and mapping profile → stage ID, revision, normalized previews, candidates, warnings and totals |

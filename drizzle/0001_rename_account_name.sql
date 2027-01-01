@@ -1,0 +1,1 @@
+ALTER TABLE `broker_accounts` RENAME COLUMN "nickname" TO "account_name";

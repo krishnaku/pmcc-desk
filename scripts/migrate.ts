@@ -1,6 +1,6 @@
 import "./load-env";
 import { migrate } from "drizzle-orm/libsql/migrator";
-import { connectDatabase } from "../src/infrastructure/db/client";
+import { connectDatabase } from "@/infrastructure/db/client";
 
 async function main() {
   const { client, db } = await connectDatabase();

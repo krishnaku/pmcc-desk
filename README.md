@@ -1,6 +1,6 @@
 # PMCC Desk
 
-PMCC Desk is a local workbench for Poor Man’s Covered Call campaigns. The Stage 0 scaffold includes a Next.js app shell, Tailwind, Drizzle migrations for brokerage accounts and portfolios, and local checks. See the [interactive HTML prototype](prototype/index.html) for the proposed workflow and [AGENTS.md](AGENTS.md) for specification links.
+PMCC Desk is a local workbench for Poor Man’s Covered Call campaigns. Set up brokerage accounts and open their campaign dashboards. See the [interactive HTML prototype](prototype/index.html) for the proposed workflow and [AGENTS.md](AGENTS.md) for specification links.
 
 ## Run locally
 
@@ -13,7 +13,33 @@ npm run db:migrate
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The server listens on loopback. SQLite defaults to `data/pmcc-desk.db`. To use another file, set `DB_URL` in the shell or copy `.env.example` to `.env.local` and change the value. To create two synthetic accounts and three portfolios after migrating, run `npm run db:seed`.
+Open [localhost:3000](http://localhost:3000). The server listens on loopback. SQLite defaults to `data/pmcc-desk.db`. When updating an existing checkout, run `npm run db:migrate` before starting the app. The account name migration preserves existing accounts and portfolios. To use another file, set `DB_URL` in the shell or copy `.env.example` to `.env.local` and change the value. To create two synthetic accounts and three portfolios after migrating, run `npm run db:seed`.
+
+## Set up brokerage accounts
+
+Start with a migrated local database. Skip the optional demo seed to try account setup from an empty list. Home shows **Brokerage accounts** when there are zero or multiple accounts. With one account, home opens its dashboard directly.
+
+Choose **Add account** below the empty message or next to the table heading. Select **Tastytrade**, **Schwab** or **Other**, then review the suggested **Account name** and the starting **Default** portfolio. You can change the name before selecting **Confirm account**. Confirm opens the new dashboard. Cancel closes the form without saving.
+
+Follow **All accounts** on a dashboard to open the read-only account table, including when there is just one account. The table shows the account name, brokerage, portfolio name or count, and expected CSV format. Open a dashboard by selecting the account name.
+
+The dashboard’s **Portfolio** selector defaults to **All portfolios** for that account. Pick one of its portfolios to narrow Active Campaigns, Capital & Risk and Historical. The URL preserves the open account and portfolio when you refresh or share a link.
+
+The expected format is Tastytrade transaction history CSV for Tastytrade accounts and Neutral CSV for Schwab, Other and existing unlabeled accounts. These labels are informational at this stage.
+
+The local account API resolves ownership on the server. List and create accounts with these requests while the app is running.
+
+```sh
+curl http://localhost:3000/api/accounts
+curl -X POST http://localhost:3000/api/accounts \
+  -H 'Content-Type: application/json' \
+  -d '{"brokerage":"Tastytrade"}'
+curl -X POST http://localhost:3000/api/accounts \
+  -H 'Content-Type: application/json' \
+  -d '{"brokerage":"Tastytrade","accountName":"IRA"}'
+```
+
+Omit `accountName` to generate a distinct account name. Supplied names must contain 1 to 100 characters after trimming whitespace. Requests containing `nickname` return HTTP 400. POST returns the created account and its Default portfolio with HTTP 201. GET returns the account list, which is empty before setup. Successful responses use an `{ok, data}` envelope and expose the account name as `accountName` along with account and portfolio UUIDs.
 
 ## Run an implementation task
 
@@ -57,7 +83,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The database check uses a temporary file and tests a second migration run and account isolation constraints. The browser smoke test starts a local server on port 3100. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use an existing compatible Chromium binary.
+The database checks use temporary files and cover repeat migrations, owner isolation and account creation rollback. Browser checks start a local server on port 3100 with a separate migrated scratch database. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use an existing compatible Chromium binary. If this checkout already has a development server running, use `PMCC_E2E_USE_BUILD=1 npm run review:check` to run browser checks against the production build on port 3100.
 
 Run `npm run db:generate` after changing the Drizzle schema and review the resulting migration. This command fetches the pinned Drizzle Kit generator on demand. The generator may report two upstream loader deprecations on its first download. Applying existing migrations uses the regular project install.
 
