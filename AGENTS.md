@@ -20,7 +20,7 @@ The implementation readiness review records earlier findings. Use the current sp
 
 ## Record specification milestones
 
-When starting a task specification, register it in the local [task history](specs/design/task-history-usage.md). Reuse the ID for later spec activity, attach the formal number when assigned and record readiness after approval. Record concise decisions and their evidence. Use the task skill for lifecycle and handoff recording after readiness. Skip recording during dry runs.
+Open each new specification with `$task new <number>` and the agreed task title. Use `$task start <number>` after approval. The task skill records lifecycle and handoff milestones in the [local task history](specs/design/task-history-usage.md).
 
 ## Task pipeline
 

@@ -49,10 +49,14 @@ fi
 
 [ "$(git rev-parse "$ref")" = "$tip" ] || fail "task tip changed"
 [ "$(git rev-parse refs/heads/main)" = "$base" ] || fail "main changed"
+if ! message=$(node "$history_cli" observe-merge "$task" --revision "$tip" 2>&1); then
+  printf 'Task history coverage gap: %s\n' "$message" >&2
+fi
 node "$scripts/close-task-files.mjs" "$checkout" "$base" "$mode"
 git worktree remove -- "$checkout"
 # Delete only the ref we verified, and only if it still has the reviewed tip.
 git update-ref -d "$ref" "$tip"
-record_close end --visit "$close_visit" --outcome completed
-record_close mark --visit close --outcome closed
+if ! message=$(node "$history_cli" finish-close "$task" --visit "$close_visit" 2>&1); then
+  printf 'Task history coverage gap: %s\n' "$message" >&2
+fi
 printf 'Closed task %s.\n' "$task"

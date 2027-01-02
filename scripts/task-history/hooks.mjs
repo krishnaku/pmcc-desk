@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { key, addRecord } from "./store.mjs";
+import { key, addRecord, taskRound } from "./store.mjs";
 
 const agentEvents = new Set(["SubagentStart", "SubagentStop"]);
 const requestEvents = new Set(["PreModelRequest", "PostModelRequest"]);
@@ -51,6 +51,14 @@ function bindingFor(db, session, turn) {
   return db.prepare("SELECT * FROM bindings WHERE session_id = ? AND turn_id = ?").get(session, turn ?? "");
 }
 
+function submittedTaskCommand(prompt) {
+  const firstLine = prompt.split(/\r?\n/, 1)[0].trim()
+    .replace(/^\[\$task\]\([^)]*\)/, "$task");
+  const command = /^\$task\s+(?:(new|start)\s+)?(\d+(?:\.\d+)*)(?:\s+(resume|accept|close)(?:\s+--include-owner-edits)?)?$/.exec(firstLine);
+  if (!command || (command[1] && command[3])) return null;
+  return { number: command[2], action: command[1] ?? command[3] ?? "start" };
+}
+
 function bindSubmittedTurn(db, prompt, session, turn) {
   if (!turn || typeof prompt !== "string") return;
   const marker = /^PMCC task history: ([\w.-]{1,80}) round ([1-9]\d*)(?: pass ([\w.:/@+-]{1,160}))?(?:\r?\n|$)/.exec(prompt);
@@ -61,7 +69,17 @@ function bindSubmittedTurn(db, prompt, session, turn) {
     if (!task) throw new Error("Unknown task history marker");
     binding = { task_id: task.id, round: Number(round), pass: pass ?? null };
   } else {
-    binding = bindingFor(db, session, null);
+    const command = submittedTaskCommand(prompt);
+    if (command) {
+      const task = db.prepare("SELECT id FROM tasks WHERE number = ?").get(command.number);
+      if (!task) return;
+      binding = {
+        task_id: task.id, role: "coordinator",
+        round: command.action === "resume" ? null : taskRound(db, task.id), pass: null,
+      };
+    } else {
+      binding = bindingFor(db, session, null);
+    }
   }
   if (!binding) return;
   const previous = bindingFor(db, session, turn);
@@ -76,7 +94,7 @@ function bindSubmittedTurn(db, prompt, session, turn) {
     binding.model ?? null, binding.provider ?? null, binding.reasoning_effort ?? null);
 }
 
-function openAgentExecution(db, agent, session, turn, direct) {
+function openAgentExecution(db, agent, session, turn, direct, stopping) {
   if (!agent) return null;
   const open = db.prepare(`
     SELECT start.task_id, start.data FROM records AS start
@@ -88,26 +106,35 @@ function openAgentExecution(db, agent, session, turn, direct) {
           AND json_extract(finish.data, '$.execution_id') = json_extract(start.data, '$.execution_id')
       )
   `).all(agent).map(({ task_id, data }) => ({ task_id, ...JSON.parse(data) }));
+  const taskVisits = direct ? open.filter(visit => visit.task_id === direct.task_id) : open;
+  const inTurn = visit => visit.session_id === session && visit.turn_id === turn;
+  if (stopping) {
+    // A later phase can change the turn binding while an earlier agent is finishing.
+    const original = taskVisits.filter(inTurn);
+    if (original.length === 1) return original[0];
+  }
   const candidates = direct
-    ? open.filter(visit => visit.task_id === direct.task_id && visit.round === direct.round && visit.pass === direct.pass)
-    : open;
-  const sameTurn = candidates.filter(visit => visit.session_id === session && visit.turn_id === turn);
+    ? taskVisits.filter(visit => visit.round === direct.round && visit.pass === direct.pass)
+    : taskVisits;
+  const sameTurn = candidates.filter(inTurn);
   if (sameTurn.length === 1) return sameTurn[0];
   return candidates.length === 1 ? candidates[0] : null;
 }
 
-function alreadyStopped(db, agent, session, turn, sourceId, direct) {
-  if (!agent && !sourceId) return false;
-  const stops = db.prepare(`
+function scopedAgentBoundaries(db, agent, session, turn, boundary) {
+  return db.prepare(`
     SELECT task_id, data FROM records WHERE type = 'agent_execution'
-      AND json_extract(data, '$.boundary') = 'end'
+      AND json_extract(data, '$.boundary') = ?
       AND json_extract(data, '$.session_id') = ? AND json_extract(data, '$.turn_id') IS ?
       AND json_extract(data, '$.agent_id') IS ?
-  `).all(session, turn, agent);
-  return stops.some(({ task_id, data }) => {
-    const visit = JSON.parse(data);
+  `).all(boundary, session, turn, agent).map(({ task_id, data }) => ({ task_id, ...JSON.parse(data) }));
+}
+
+function alreadyStopped(db, agent, session, turn, sourceId, direct) {
+  if (!agent && !sourceId) return false;
+  return scopedAgentBoundaries(db, agent, session, turn, "end").some(visit => {
     if (sourceId && visit.source_event_id === sourceId) return true;
-    return agent && (!direct || (task_id === direct.task_id && visit.round === direct.round && visit.pass === direct.pass));
+    return agent && (!direct || (visit.task_id === direct.task_id && visit.round === direct.round && visit.pass === direct.pass));
   });
 }
 
@@ -126,11 +153,14 @@ export function recordHook(db, payload, time) {
   const sessionBoundary = event === "SessionStart" || event === "SessionEnd";
   const direct = turn || sessionBoundary ? bindingFor(db, session, turn) : null;
   const sourceId = identifier(payload.event_id);
-  // Resolve stop replays in the original scope before looking for another open visit.
-  if (event === "SubagentStop" && alreadyStopped(db, agent, session, turn, sourceId, direct)) return;
-  // A start belongs to the current bound round and pass even if the runtime reuses an agent ID.
-  const execution = event === "SubagentStart" ? null : openAgentExecution(db, agent, session, turn, direct);
-  const binding = direct ?? execution;
+  // Resolve boundary replays in their original scope before applying the current phase binding.
+  const starting = event === "SubagentStart";
+  const stopping = event === "SubagentStop";
+  if (starting && sourceId && scopedAgentBoundaries(db, agent, session, turn, "start")
+    .some(visit => visit.source_event_id === sourceId)) return;
+  if (stopping && alreadyStopped(db, agent, session, turn, sourceId, direct)) return;
+  const execution = starting ? null : openAgentExecution(db, agent, session, turn, direct, stopping);
+  const binding = stopping ? execution ?? direct : direct ?? execution;
   if (!binding) return;
   const agentType = identifier(payload.agent_type);
   const isAgent = agent !== null || agentType !== null;

@@ -1,6 +1,6 @@
 ---
 name: task
-description: Start, resume, accept or close a PMCC Desk task by number. Run independent review and verified checkpoints during implementation, or clean up a merged worktree. Use for task execution, not planning, skill setup or questions about the pipeline.
+description: Create, start, resume, accept or close a PMCC Desk task by number. Open a task specification, run independent review and verified checkpoints, or clean up a merged worktree.
 ---
 
 # Execute one PMCC Desk task
@@ -9,12 +9,17 @@ The primary agent coordinates. Assigned agents perform only their role.
 
 | Command | Action |
 | --- | --- |
-| `$task 1.1` | Start a new task. For an active task, report its status and next command. Never implicitly checkpoint. |
+| `$task new 1.1` | Register the numbered task and create its empty spec on main. |
+| `$task start 1.1` or `$task 1.1` | Start an approved task. For an active task, report its status and next command. Never implicitly checkpoint. |
 | `$task 1.1 resume` | Verify the last PASS, checkpoint the implementation and approved amendments separately, then implement the next round. |
 | `$task 1.1 resume --include-owner-edits` | Submit in-scope owner edits in the task worktree for fresh checks and independent review. Return for functional acceptance before checkpointing those edits. |
 | `$task 1.1 accept` | Verify and checkpoint the final reviewed implementation, then mark the task accepted. |
 | `$task 1.1 close` | Remove the merged task’s worktree and local branch after checking its files. |
 | Any command with `dry run only` | Report the preflight, checkout, spec, model settings, expected checkpoints and blockers. No writes, staging, commits or delegation. |
+
+## Open a specification
+
+For `new <number>`, use the title already agreed with the owner. Ask for it if unclear. From main run `node scripts/task-history/cli.mjs new <number> --title "<agreed title>"`. It returns the stable ID and final spec path. Repeat with the same title if interrupted. Preserve existing spec contents. Leave the empty file for specification work. A dry run checks the number, title and existing spec paths without invoking the write operation.
 
 ## Close a merged task
 
@@ -84,13 +89,14 @@ Applies from Task 1.1 onward. Task 1.0 keeps its previous workflow with no autom
 
 ## Record task history
 
-Use the [task history commands](../../../specs/design/task-history-usage.md) for actual workflow transitions. Skip the recorder for every dry run. Resolve the registered task by number. If the recorder became available after specification began and its start is unknown, register a bootstrap history and attach the number. Keep that gap visible.
+The coordinator runs the recorder calls below as part of the task command. The owner uses the task commands and does not need to record or bind anything separately. Run the internal calls with `node scripts/task-history/cli.mjs` from the appropriate project root. Use the task number, exact phase, actual round and a distinct visit ID per pass. Skip all recorder calls in a dry run. Report recorder failures and missing observations separately from the task result. [Task history guide](../../../specs/design/task-history-usage.md)
 
-- Record the start and end of each implementation, verification and code review pass, using distinct visit IDs and the current functional round. Record blocked, interrupted and failed outcomes when observed. Leave an unknown end open. Open owner review after independent PASS and close it when the owner responds or accepts. Start a new round for an approved amendment, and record the amendment and subsequent passes under that round. When recording owner feedback outside an implementation invocation, retain the same task ID and record the actual feedback time.
-- At handoff record concise decisions, paths, tests, and the applicable spec revision or reviewed HEAD and tree. Keep finding IDs stable within a round and append linked implementer responses, verification and reviewer dispositions at each pass. Use intentional summaries only.
-- Bind Codex turns if their identifiers are available, including on a resumed session. Use an explicit task marker for a new turn when practical. If an execution cannot be associated confidently, surface the gap. Keep ordinary task gates and outcomes independent of recorder availability.
-- Record acceptance only after the verified checkpoint. Record merge only when observed, or enter the known earlier occurrence time. The close script records the apply outcome from main after cleanup. Surface recorder failures and gaps in the handoff without masking the underlying outcome.
-
+1. On a successful new start, after the normal preflight and branch checks, invoke `start <number> --branch <branch> --revision <round-start-sha> --visit <implementation-pass>` as implementation begins. This closes specification and opens implementation together. If preflight blocks or a start only reports existing status, do not close specification.
+2. On a real resume, run `resume <number> --branch <branch> --revision <round-start-sha> --round <round> --visit <implementation-pass>` as the next implementation pass begins, after applicable checkpoint and clean-tree checks. This also handles an interrupted round using that round and its current or next pass ID. A no-op resume emits no pass.
+3. Record the outcome of implementation and each subsequent pass with `event <number> <phase> end --round <round> --visit <pass> --outcome <outcome>`. Before each verification, review, or additional implementation pass, run the corresponding `event ... start`. Record failures, interruptions and blockers as observed. Use `--at` for observed times entered afterward, and leave unknown boundaries open. Include `--revision` when a spec revision or reviewed tree is known.
+4. Start the owner-review visit after independent PASS. End it when feedback or acceptance is observed. Start and end amendment in the applicable new round when working on an approved specification change, including feedback handled before a resume. Save linked findings, responses, test references, and reviewer dispositions using the internal `journal` call at handoff. Use concise intentional summaries and preserve earlier exchanges.
+5. After the verified acceptance checkpoint, invoke `accept <number> --branch <branch> --revision <accepted-sha> --round <round>`. The close script records verified merge and cleanup. Start, resume, accept and verified merge adopt a preexisting unregistered task with an explicit bootstrap gap.
+6. Trusted hooks recognize the owner's task command on the first prompt line and associate its exact observed turn when the task already exists. The internal calls use session and turn identifiers when the runtime exposes both. Never bind an entire shared session as a substitute. Surface any gaps.
 
 ## Coordinate the work
 

@@ -100,6 +100,21 @@ export function transaction(db, callback) {
   }
 }
 
+export function taskRound(db, taskId) {
+  return db.prepare("SELECT max(json_extract(data, '$.round')) AS round FROM records WHERE task_id = ?").get(taskId).round ?? 1;
+}
+
+export function reserveNumberedTask(db, number, title) {
+  let task = db.prepare("SELECT id, title, number FROM tasks WHERE number = ?").get(number);
+  if (!task) {
+    const id = randomUUID();
+    db.prepare("INSERT INTO tasks (id, registration_key, title, number) VALUES (?, ?, ?, ?)")
+      .run(id, "task-command:" + id, title, number);
+    task = taskFor(db, id);
+  }
+  return task;
+}
+
 export function taskFor(db, reference) {
   const task = db.prepare("SELECT id, title, number FROM tasks WHERE id = ? OR number = ?").get(reference, reference);
   if (!task) throw new Error("Task history not found. Register specification start first or document a bootstrap gap.");

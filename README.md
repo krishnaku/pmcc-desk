@@ -70,7 +70,7 @@ After code review passes, inspect the unstaged changes in PyCharm’s **Local Ch
 | Submit your own worktree edits for review | `$task 1.1 resume --include-owner-edits` | Run fresh checks and independent review on the in-scope edits. Return for functional review with edits unstaged. |
 | Accept the result | `$task 1.1 accept` | Save the exact reviewed implementation on the task branch and report the accepted commit. |
 
-The [task history guide](specs/design/task-history-usage.md) covers specification milestones, local Codex hook trust, and history, usage and export commands. The private history remains available from `main` after the task worktree is closed.
+Use `$task new <number>` with the agreed title to open a specification, then `$task start <number>` after the specification is approved and committed. The [task history guide](specs/design/task-history-usage.md) covers specification milestones, local Codex hook trust, and history, usage and export commands. The private history remains available from `main` after the task worktree is closed.
 
 For feedback or specification amendments, use plain `resume`. If you edited code, tests or configuration directly, leave the edits unstaged and use `resume --include-owner-edits`. The same path works for Task 1.0 without automatic commits. Acceptance requires an exact match to the latest reviewed files.
 

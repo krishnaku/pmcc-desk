@@ -1,14 +1,22 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { identifier, recordHook } from "./hooks.mjs";
 import { historyOutput } from "./output.mjs";
-import { addRecord, historyPath, key, openHistory, taskFor, taskRegistration, transaction } from "./store.mjs";
+import { addRecord, historyPath, key, openHistory, reserveNumberedTask, taskFor, taskRegistration, taskRound, transaction } from "./store.mjs";
+import { createEmptySpec, existingSpec, git, specificationTarget, taskNumber } from "./specification.mjs";
 
 const flags = {
+  new: "title session turn",
+  start: "branch revision visit session turn",
+  resume: "branch revision round visit session turn",
+  accept: "branch revision round session turn",
+  "observe-merge": "revision session turn",
+  "finish-close": "visit",
   register: "key title at revision bootstrap",
   number: "at",
-  event: "visit round at outcome revision",
+  event: "visit round at outcome revision session turn",
   journal: "id kind finding round pass role summary evidence revision at",
   bind: "session turn entire-session round pass role model provider effort",
   unbind: "session turn entire-session",
@@ -24,6 +32,7 @@ const phases = new Set([
 ]);
 const milestones = { acceptance: "accepted", merge: "observed", close: "closed" };
 const kinds = new Set(["decision", "finding", "response", "verification", "resolution"]);
+const workflowCommands = new Set(["new", "start", "resume", "accept", "observe-merge"]);
 const readCommands = new Set(["show", "usage", "export"]);
 const bools = new Set(["bootstrap", "dry-run", "entire-session"]);
 
@@ -58,7 +67,7 @@ function timestamp(value) {
 }
 
 function readOptions(command, args) {
-  if (!Object.hasOwn(flags, command)) throw new Error("Expected register, number, event, journal, bind, unbind, show, usage, export, path or hook");
+  if (!Object.hasOwn(flags, command)) throw new Error("Unknown task history command. See the task history guide.");
   const options = Object.fromEntries(
     [...flags[command].split(" ").filter(Boolean), "dry-run"].map(name => [
       name, { type: bools.has(name) ? "boolean" : "string" },
@@ -70,8 +79,8 @@ function readOptions(command, args) {
 function lifecycle(db, task, phase, boundary, values, time, revision) {
   if (!phases.has(phase)) throw new Error("Unknown lifecycle phase");
   if (!["start", "end", "mark"].includes(boundary)) throw new Error("Expected start, end or mark");
-  const round = phase === "close" && values.round === undefined
-    ? db.prepare("SELECT max(json_extract(data, '$.round')) AS round FROM records WHERE task_id = ?").get(task.id).round ?? 1
+  const round = (phase === "close" || phase === "merge") && values.round === undefined
+    ? taskRound(db, task.id)
     : roundNumber(values.round ?? "1");
   const visit = tagged(values.visit ?? (phase === "specification" ? "specification" : undefined), "--visit");
   const outcome = values.outcome === undefined ? null : tagged(values.outcome, "--outcome");
@@ -141,6 +150,126 @@ function updateBinding(db, task, values, remove) {
   return task.id;
 }
 
+function bindWorkflowTurn(db, task, values, round, pass, recordId) {
+  // A thread alone cannot identify the current turn. The submit hook can provide
+  // that link independently when it sees the owner's task command.
+  const session = identifier(values.session ?? process.env.CODEX_SESSION_ID ?? process.env.CODEX_THREAD_ID);
+  const turn = identifier(values.turn ?? process.env.CODEX_TURN_ID);
+  if (!session || !turn || !recordId) return;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS workflow_turn_transitions (
+      session_id TEXT NOT NULL,
+      turn_id TEXT NOT NULL,
+      record_id TEXT NOT NULL REFERENCES records(id),
+      PRIMARY KEY (session_id, turn_id),
+      FOREIGN KEY (session_id, turn_id) REFERENCES bindings(session_id, turn_id) ON DELETE CASCADE
+    ) STRICT
+  `);
+  const newer = db.prepare(`
+    SELECT 1 FROM workflow_turn_transitions AS transition
+    JOIN records AS current ON current.id = transition.record_id
+    JOIN records AS incoming ON incoming.id = ?
+    WHERE transition.session_id = ? AND transition.turn_id = ? AND current.task_id = incoming.task_id
+      AND (current.occurred_at > incoming.occurred_at
+        OR (current.occurred_at = incoming.occurred_at AND current.rowid >= incoming.rowid))
+  `).get(recordId, session, turn);
+  if (newer) return;
+  updateBinding(db, task, { session, turn, round: String(round), pass: pass ?? undefined, role: "coordinator" }, false);
+  db.prepare(`
+    INSERT INTO workflow_turn_transitions VALUES (?, ?, ?)
+    ON CONFLICT (session_id, turn_id) DO UPDATE SET record_id = excluded.record_id
+  `).run(session, turn, recordId);
+}
+
+function verifiedWorkflow(command, number, values) {
+  const revision = tagged(values.revision, "--revision");
+  if (command === "observe-merge") {
+    if (git("symbolic-ref", "-q", "HEAD") !== "refs/heads/main") throw new Error("Observe merge from main");
+    const tip = git("for-each-ref", "--format=%(objectname)", `refs/heads/task/${number}-*`);
+    if (tip !== revision) throw new Error("Expected the exact tip of one local task branch");
+    execFileSync("git", ["merge-base", "--is-ancestor", revision, "HEAD"], { stdio: "pipe" });
+  } else {
+    const branch = tagged(values.branch, "--branch");
+    execFileSync("sh", [".agents/skills/task/scripts/check-branch.sh", number, branch], { stdio: "pipe" });
+    if (git("rev-parse", "HEAD") !== revision) throw new Error("The verified task revision changed");
+  }
+  const root = git("rev-parse", "--show-toplevel");
+  const spec = existingSpec(root, number);
+  if (!spec && command !== "observe-merge") throw new Error("Expected one task specification in the assigned checkout");
+  if (command === "start") {
+    if (!git("ls-tree", "HEAD", "--", spec) || !readFileSync(spec, "utf8").trim()) {
+      throw new Error("Complete and commit the task specification before starting");
+    }
+    execFileSync("git", ["diff", "--quiet", "HEAD", "--", spec], { stdio: "pipe" });
+  }
+  return { revision, title: spec ? spec.split("/").at(-1).slice(`Task-${number}-`.length, -3) : `Task ${number}` };
+}
+
+function workflow(command, reference, values) {
+  const number = taskNumber(reference);
+  const title = command === "new" ? summary(values.title, "agreed task title", 160) : null;
+  const target = command === "new" ? specificationTarget(number, title) : null;
+  const verified = target ? null : verifiedWorkflow(command, number, values);
+  const round = command === "resume" || command === "accept" ? roundNumber(values.round) : 1;
+  const visit = command === "start" || command === "resume" ? tagged(values.visit, "--visit") : null;
+  const db = openHistory(historyPath(), { create: true });
+  try {
+    if (target) {
+      const task = transaction(db, () => {
+        const reserved = reserveNumberedTask(db, number, title);
+        if (reserved.title !== title) throw new Error(`Task ${number} already has a different registered title`);
+        return reserved;
+      });
+      createEmptySpec(target.root, target.relative, number);
+      transaction(db, () => {
+        const existing = db.prepare(`
+          SELECT id FROM records WHERE task_id = ? AND type = 'lifecycle'
+            AND json_extract(data, '$.phase') = 'specification'
+          ORDER BY rowid LIMIT 1
+        `).get(task.id);
+        const record = existing?.id ?? lifecycle(db, task, "specification", "start", {}, timestamp(), null);
+        bindWorkflowTurn(db, task, values, round, null, record);
+      });
+      return JSON.stringify({ ...task, spec: target.relative });
+    }
+    return transaction(db, () => {
+      const time = timestamp();
+      const task = reserveNumberedTask(db, number, verified.title);
+      const specificationObserved = db.prepare("SELECT id FROM records WHERE id IN (?, ?)").get(
+        key(task.id, "specification", 1, "specification", "start"),
+        key(task.id, "specification", 1, "specification", "mark"),
+      );
+      if (!specificationObserved) {
+        addRecord(db, task.id, "lifecycle", key(task.id, "specification", 1, "specification", "mark"), time, {
+          phase: "specification", boundary: "mark", round: 1, visit_id: "specification", outcome: "start-unobserved", revision: null,
+        });
+      }
+      if (command === "start") {
+        const endId = key(task.id, "specification", 1, "specification", "end");
+        if (!db.prepare("SELECT id FROM records WHERE id = ?").get(endId)) {
+          lifecycle(db, task, "specification", "end", { outcome: "ready" }, time, verified.revision);
+        }
+      }
+      let record;
+      if (visit) record = lifecycle(db, task, "implementation", "start", { visit, round: String(round) }, time, verified.revision);
+      if (command === "accept") {
+        record = lifecycle(db, task, "acceptance", "mark", { visit: "acceptance", round: String(round), outcome: "accepted" }, time, verified.revision);
+      }
+      if (command === "observe-merge") {
+        const previous = db.prepare(`
+          SELECT id FROM records WHERE task_id = ? AND type = 'lifecycle'
+            AND json_extract(data, '$.phase') = 'merge' AND json_extract(data, '$.boundary') = 'mark'
+        `).get(task.id);
+        record = previous?.id ?? lifecycle(db, task, "merge", "mark", { visit: "merge", outcome: "observed" }, time, verified.revision);
+      }
+      bindWorkflowTurn(db, task, values, command === "observe-merge" ? taskRound(db, task.id) : round, visit, record);
+      return task.id;
+    });
+  } finally {
+    db.close();
+  }
+}
+
 function operate(db, command, args, values) {
   const time = timestamp(values.at);
   const revision = values.revision === undefined ? null : tagged(values.revision, "--revision");
@@ -159,7 +288,19 @@ function operate(db, command, args, values) {
       phase: "specification", boundary: "mark", round: 1, visit_id: "specification", outcome: "numbered", number,
     });
   }
-  if (command === "event") return lifecycle(db, task, args[1], args[2], values, time, revision);
+  if (command === "event") {
+    const result = lifecycle(db, task, args[1], args[2], values, time, revision);
+    if (args[2] === "start") {
+      const round = Number(values.round ?? (args[1] === "close" ? taskRound(db, task.id) : 1));
+      bindWorkflowTurn(db, task, values, round, values.visit, result);
+    }
+    return result;
+  }
+  if (command === "finish-close") {
+    const visit = tagged(values.visit, "--visit");
+    lifecycle(db, task, "close", "end", { visit, outcome: "completed" }, time, null);
+    return lifecycle(db, task, "close", "mark", { visit: "close", outcome: "closed" }, time, null);
+  }
   if (command === "journal") return journal(db, task, values, time, revision);
   return updateBinding(db, task, values, command === "unbind");
 }
@@ -184,6 +325,10 @@ function main() {
   if (positionals.length !== (expected[command] ?? 1)) throw new Error("Unexpected positional arguments. See the task history documentation.");
   if (values["dry-run"] || process.env.PMCC_TASK_HISTORY_DRY_RUN === "1") return;
   if (command === "hook") return hook();
+  if (workflowCommands.has(command)) {
+    process.stdout.write(workflow(command, positionals[0], values) + "\n");
+    return;
+  }
   const path = historyPath();
   if (command === "path") {
     process.stdout.write(path + "\n");

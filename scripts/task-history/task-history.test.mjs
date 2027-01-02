@@ -5,6 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 import { expect, test } from "vitest";
+import { openHistory, reserveNumberedTask, transaction } from "./store.mjs";
 
 const source = fileURLToPath(new URL("../../", import.meta.url));
 const cli = "scripts/task-history/cli.mjs";
@@ -34,10 +35,14 @@ function fixture(run) {
     git("config", "commit.gpgsign", "false");
     git("config", "core.hooksPath", "/dev/null");
     for (const path of [cli, "scripts/task-history/hooks.mjs", "scripts/task-history/store.mjs",
-      "scripts/task-history/output.mjs", close, ".agents/skills/task/scripts/close-task-files.mjs"]) {
+      "scripts/task-history/output.mjs", "scripts/task-history/specification.mjs", close,
+      ".agents/skills/task/scripts/close-task-files.mjs", ".agents/skills/task/scripts/check-main.sh",
+      ".agents/skills/task/scripts/check-branch.sh"]) {
       mkdirSync(join(main, path, ".."), { recursive: true });
       copyFileSync(join(source, path), join(main, path));
     }
+    mkdirSync(join(main, "specs/tasks"), { recursive: true });
+    writeFileSync(join(main, "specs/tasks/.gitkeep"), "");
     git("add", ".");
     git("commit", "-m", "Disposable recorder fixture");
     git("worktree", "add", "-b", branch, worktree);
@@ -341,5 +346,246 @@ test("a stop replay from an earlier turn leaves the current agent visit open", {
     expect(records.find(row => row.type === "request_boundary")).toMatchObject({
       execution_id: visits[2].execution_id, round: 1, pass: "implement-1",
     });
+  });
+});
+
+
+test("task commands record a numbered workflow across sessions and through cleanup", { timeout: 30_000 }, () => {
+  fixture(({ database, main, worktree, env, git, command }) => {
+    const fromMain = (...args) => command(main, args);
+    const fromTask = (...args) => command(worktree, args);
+    const newArgs = ["new", number, "--title", "Coordinator Workflow"];
+    const spec = `specs/tasks/Task-${number}-coordinator-workflow.md`;
+    const path = join(main, spec);
+    fromMain(...newArgs, "--dry-run");
+    expect(existsSync(database)).toBe(false);
+    expect(existsSync(path)).toBe(false);
+    const opened = JSON.parse(fromMain(...newArgs));
+    expect(opened).toMatchObject({ id: expect.any(String), number, spec });
+    expect(readFileSync(path, "utf8")).toBe("");
+    const show = () => JSON.parse(fromMain("show", number));
+    const originalStart = show().task_interval.started_at;
+    writeFileSync(path, "# Coordinator Workflow\n");
+    expect(JSON.parse(fromMain(...newArgs)).id).toBe(opened.id);
+    expect(readFileSync(path, "utf8")).toBe("# Coordinator Workflow\n");
+
+    const startArgs = ["start", number, "--branch", branch, "--revision", git("-C", worktree, "rev-parse", "HEAD"),
+      "--visit", "implement-1"];
+    const blocked = spawnSync(process.execPath, [cli, ...startArgs], { cwd: worktree, env, encoding: "utf8" });
+    expect(blocked.status).toBe(1);
+    expect(show().visits).toMatchObject([{ phase: "specification", ended_at: null }]);
+    git("add", spec);
+    git("commit", "-m", "Approve synthetic specification");
+    git("-C", worktree, "merge", "--ff-only", "main");
+    const startSha = git("-C", worktree, "rev-parse", "HEAD");
+
+    const hook = (event, session, turn, fields = {}) => command(worktree, ["hook"], JSON.stringify({
+      hook_event_name: event, session_id: session, turn_id: turn, ...fields,
+    }));
+    hook("UserPromptSubmit", "start-session", "preview", { prompt: `$task start ${number} dry run only` });
+    hook("PreModelRequest", "start-session", "preview", { model: "unrelated-preview" });
+    hook("UserPromptSubmit", "start-session", "start-turn", { prompt: `$task start ${number}` });
+    const start = ["start", number, "--branch", branch, "--revision", startSha, "--visit", "implement-1"];
+    fromTask(...start);
+    fromTask(...start);
+    hook("PostModelRequest", "start-session", "start-turn", { model: "fixture-model", response_id: "start-response",
+      status: "completed", token_usage: { total_tokens: 2 } });
+
+    const event = (phase, boundary, round, visit, outcome) => fromTask("event", number, phase, boundary,
+      "--round", String(round), "--visit", visit, ...(outcome ? ["--outcome", outcome] : []));
+    event("implementation", "end", 1, "implement-1", "complete");
+    event("verification", "start", 1, "check-1");
+    event("verification", "end", 1, "check-1", "failed");
+    event("code-review", "start", 1, "review-1");
+    event("code-review", "end", 1, "review-1", "changes-requested");
+    event("implementation", "start", 1, "fix-1");
+    event("implementation", "end", 1, "fix-1", "complete");
+    event("code-review", "start", 1, "review-2");
+    event("code-review", "end", 1, "review-2", "passed");
+    event("owner-review", "start", 1, "owner-1");
+    event("owner-review", "end", 1, "owner-1", "amendment-requested");
+    event("amendment", "start", 2, "amend-2");
+    event("amendment", "end", 2, "amend-2", "approved");
+
+    hook("UserPromptSubmit", "fresh-session", "resume-turn", { prompt: `$task ${number} resume` });
+    fromTask("resume", number, "--branch", branch, "--revision", startSha, "--round", "2", "--visit", "implement-2",
+      "--session", "fresh-session", "--turn", "resume-turn");
+    hook("PostModelRequest", "fresh-session", "resume-turn", { model: "fixture-model", response_id: "resume-response",
+      status: "completed", token_usage: { total_tokens: 3 } });
+    hook("PostModelRequest", "fresh-session", "ordinary-chat", { model: "unrelated-model" });
+    event("implementation", "end", 2, "implement-2", "complete");
+    event("verification", "start", 2, "check-2");
+    event("verification", "end", 2, "check-2", "passed");
+    event("code-review", "start", 2, "review-3");
+    event("code-review", "end", 2, "review-3", "passed");
+    event("owner-review", "start", 2, "owner-2");
+    event("owner-review", "end", 2, "owner-2", "accepted");
+
+    writeFileSync(join(worktree, "accepted.txt"), "Reviewed fixture\n");
+    git("-C", worktree, "add", "accepted.txt");
+    git("-C", worktree, "commit", "-m", "Synthetic accepted checkpoint");
+    const accepted = git("-C", worktree, "rev-parse", "HEAD");
+    fromTask("accept", number, "--branch", branch, "--revision", accepted, "--round", "2");
+    const prematureMerge = spawnSync(process.execPath, [cli, "observe-merge", number, "--revision", accepted],
+      { cwd: main, env, encoding: "utf8" });
+    expect(prematureMerge.status).toBe(1);
+    expect(show().lifecycle.some(row => row.phase === "merge")).toBe(false);
+    git("merge", "--ff-only", branch);
+    const cleaned = spawnSync("sh", [close, number, "--apply"], { cwd: main, env, encoding: "utf8" });
+    expect(cleaned.status, cleaned.stderr).toBe(0);
+    expect(cleaned.stderr).toBe("");
+    expect(existsSync(worktree)).toBe(false);
+
+    const history = show();
+    expect(history.task.id).toBe(opened.id);
+    expect(history.task_interval.started_at).toBe(originalStart);
+    expect(history.task_interval.ended_at).toBeTruthy();
+    expect(history.lifecycle.filter(row => row.phase === "specification").map(row => row.boundary))
+      .toEqual(["start", "end"]);
+    expect(history.lifecycle.filter(row => row.boundary === "mark").map(row => row.outcome))
+      .toEqual(["accepted", "observed", "closed"]);
+    const exportText = fromMain("export", number, "--format", "jsonl");
+    expect(exportText).not.toMatch(/unrelated/);
+    const observations = exportText.split("\n").map(JSON.parse).filter(row => row.type === "request_boundary");
+    expect(observations.map(row => [row.session_id, row.round, row.pass])).toEqual([
+      ["start-session", 1, null], ["fresh-session", 2, "implement-2"],
+    ]);
+  });
+});
+
+
+test("new converges after a saved reservation and preserves conflicting spec files", { timeout: 25_000 }, () => {
+  fixture(({ database, main, command }) => {
+    const db = openHistory(database, { create: true });
+    const title = "Recover Reservation";
+    let reserved;
+    try {
+      reserved = transaction(db, () => reserveNumberedTask(db, number, title));
+    } finally {
+      db.close();
+    }
+    // The first process stopped after committing its reservation, before creating the spec.
+    const args = ["new", number, "--title", title];
+    const recovered = JSON.parse(command(main, args));
+    expect(recovered.id).toBe(reserved.id);
+    expect(readFileSync(join(main, recovered.spec), "utf8")).toBe("");
+    const other = join(main, `specs/tasks/Task-${number}-other.md`);
+    writeFileSync(other, "Preserve this alternate file");
+    const beforeConflict = readFileSync(database);
+    expect(() => command(main, args)).toThrow(/Ambiguous specifications/);
+    expect(readFileSync(other, "utf8")).toBe("Preserve this alternate file");
+    expect(readFileSync(database)).toEqual(beforeConflict);
+    const history = JSON.parse(command(main, ["show", number]));
+    expect(history.lifecycle.map(row => [row.phase, row.boundary])).toEqual([["specification", "start"]]);
+  });
+});
+
+
+test("a stop closes the original agent when its turn advances to another phase", { timeout: 25_000 }, () => {
+  fixture(({ main, worktree, command }) => {
+    const id = JSON.parse(command(main, ["new", number, "--title", "Phase Advance"])).id;
+    const event = (phase, visit) => command(worktree, ["event", id, phase, "start", "--round", "1", "--visit", visit,
+      "--session", "coordinator", "--turn", "active"]);
+    const hook = (hook_event_name, fields = {}) => command(worktree, ["hook"], JSON.stringify({
+      hook_event_name, session_id: "coordinator", turn_id: "active", agent_id: "child", agent_type: "implementer",
+      ...fields,
+    }));
+    event("implementation", "implement-1");
+    hook("SubagentStart");
+    event("verification", "check-1");
+    hook("SubagentStop", { event_id: "observed-stop" });
+    hook("SubagentStop", { event_id: "observed-stop" });
+    hook("PostModelRequest", { session_id: "child-session", turn_id: "late-turn", attempt_id: "late" });
+
+    const rows = command(main, ["export", id, "--format", "jsonl"]).split("\n").map(JSON.parse);
+    const visits = rows.filter(row => row.type === "agent_execution");
+    expect(visits).toMatchObject([
+      { boundary: "start", execution_id: expect.any(String), round: 1, pass: "implement-1", session_id: "coordinator", turn_id: "active" },
+      { boundary: "end", execution_id: visits[0].execution_id, round: 1, pass: "implement-1", session_id: "coordinator", turn_id: "active" },
+    ]);
+    expect(rows.filter(row => row.type === "request_boundary")).toHaveLength(0);
+  });
+});
+
+test("replaying a start preserves the later same-turn phase and supports a fresh session", { timeout: 25_000 }, () => {
+  fixture(({ main, worktree, command }) => {
+    const id = JSON.parse(command(main, ["new", number, "--title", "Phase Replay"])).id;
+    const event = (phase, visit, session) => command(worktree, ["event", id, phase, "start", "--round", "1", "--visit", visit,
+      "--session", session, "--turn", "active"]);
+    const hook = session => command(worktree, ["hook"], JSON.stringify({
+      hook_event_name: "PostModelRequest", session_id: session, turn_id: "active", response_id: "observed",
+    }));
+    event("implementation", "implement-1", "current");
+    event("verification", "check-1", "current");
+    event("implementation", "implement-1", "current");
+    hook("current");
+    event("implementation", "implement-1", "fresh");
+    hook("fresh");
+
+    const rows = command(main, ["export", id, "--format", "jsonl"]).split("\n").map(JSON.parse);
+    expect(rows.filter(row => row.type === "request_boundary")).toMatchObject([
+      { session_id: "current", pass: "check-1" },
+      { session_id: "fresh", pass: "implement-1" },
+    ]);
+    expect(rows.filter(row => row.type === "lifecycle" && row.visit_id === "implement-1")).toHaveLength(1);
+  });
+});
+
+
+test("resume retains an existing bootstrap gap and its recorded revision", { timeout: 25_000 }, () => {
+  fixture(({ main, worktree, git, command }) => {
+    const observedRevision = git("rev-parse", "HEAD");
+    const id = command(main, ["register", "--key", "bootstrap-fixture", "--title", "Bootstrap Fixture",
+      "--bootstrap", "--revision", observedRevision]);
+    command(main, ["number", id, number]);
+    const spec = `specs/tasks/Task-${number}-bootstrap-fixture.md`;
+    writeFileSync(join(main, spec), "# Bootstrap Fixture\n");
+    git("add", spec);
+    git("commit", "-m", "Synthetic prior specification");
+    git("-C", worktree, "merge", "--ff-only", "main");
+    const revision = git("-C", worktree, "rev-parse", "HEAD");
+    expect(command(worktree, ["resume", number, "--branch", branch, "--revision", revision,
+      "--round", "2", "--visit", "implement-2"])).toBe(id);
+
+    const rows = command(main, ["export", id, "--format", "jsonl"]).split("\n").map(JSON.parse);
+    const gap = rows.filter(row => row.outcome === "start-unobserved");
+    expect(gap).toMatchObject([{ revision: observedRevision }]);
+    expect(rows.find(row => row.visit_id === "implement-2")).toMatchObject({ phase: "implementation", round: 2 });
+  });
+});
+
+
+test("a start replay after a same-turn rebind preserves one original visit", { timeout: 25_000 }, () => {
+  fixture(({ main, worktree, command }) => {
+    const id = JSON.parse(command(main, ["new", number, "--title", "Start Replay"])).id;
+    const phase = (name, visit) => command(worktree, ["event", id, name, "start", "--round", "1", "--visit", visit,
+      "--session", "coordinator", "--turn", "active"]);
+    const hook = (hook_event_name, fields) => command(worktree, ["hook"], JSON.stringify({
+      hook_event_name, session_id: "coordinator", turn_id: "active", agent_id: "child", ...fields,
+    }));
+    phase("implementation", "implement-1");
+    hook("SubagentStart", { event_id: "first-start" });
+    phase("verification", "check-1");
+    hook("SubagentStart", { event_id: "first-start" });
+    hook("SubagentStop", { event_id: "first-stop" });
+    hook("PostModelRequest", { session_id: "child-session", turn_id: "late", response_id: "late-response" });
+
+    const read = () => command(main, ["export", id, "--format", "jsonl"]).split("\n").map(JSON.parse);
+    const before = read();
+    const original = before.filter(row => row.type === "agent_execution");
+    expect(original).toMatchObject([
+      { boundary: "start", pass: "implement-1", execution_id: expect.any(String) },
+      { boundary: "end", pass: "implement-1", execution_id: original[0].execution_id },
+    ]);
+    expect(before.filter(row => row.type === "request_boundary")).toHaveLength(0);
+
+    hook("SubagentStart", { event_id: "second-start" });
+    hook("SubagentStop", { event_id: "second-stop" });
+    const next = read().filter(row => row.type === "agent_execution" && row.pass === "check-1");
+    expect(next).toMatchObject([
+      { boundary: "start", execution_id: expect.any(String) },
+      { boundary: "end", execution_id: next[0].execution_id },
+    ]);
+    expect(next[0].execution_id).not.toBe(original[0].execution_id);
   });
 });

@@ -11,23 +11,23 @@ npm run --silent task-history -- export 1.1 --format jsonl
 
 The macOS database lives at `~/Library/Application Support/PMCC Desk/task-history/<repository-id>/history.sqlite`. The ID is derived from the canonical Git common directory. The history remains available from `main` after the task branch and worktree are removed. Set `PMCC_TASK_HISTORY_DB` to an absolute scratch file outside the repository's worktrees for a disposable run. The recorder creates its database with mode `0600` and creates missing directories with mode `0700`. `path` and read commands do not initialize a database. An override should point to a location you control and trust.
 
-## Record workflow observations
+## Use the task commands
 
-Run registration when specification starts, even before numbering. Use a distinct local registration key and reuse it on retry. The returned UUID can be used in place of the formal number in all commands. If adopting an already-running task with an unknown start time, register with `--bootstrap` to record the gap.
+Run the commands in Codex chat. Use the agreed title when opening a specification. The coordinator calls the recorder as part of each operation.
 
-```sh
-npm run --silent task-history -- register --key task-history-spec --title "Record task history"
-npm run --silent task-history -- number <task-id> 1.1
-npm run --silent task-history -- event 1.1 specification end --outcome ready
-npm run --silent task-history -- event 1.1 implementation start --round 1 --visit implement-1
-npm run --silent task-history -- event 1.1 implementation end --round 1 --visit implement-1 --outcome complete
-npm run --silent task-history -- event 1.1 verification start --round 1 --visit check-1
-npm run --silent task-history -- event 1.1 verification end --round 1 --visit check-1 --outcome failed
-```
+| Owner command | Recorded result |
+| --- | --- |
+| `$task new 1.1` | Reserves one stable ID and creates the empty final spec. A retry with the same title preserves the file and the first specification start. |
+| `$task start 1.1` or `$task 1.1` | After preflight, ends specification and starts implementation. A blocked start leaves specification open. |
+| `$task 1.1 resume` | Starts the next eligible implementation pass after the existing resume gates. Retains prior functional rounds. |
+| `$task 1.1 accept` | Records acceptance after the verified checkpoint. |
+| `$task 1.1 close` | Records merge when the exact task tip is verified in main, and closure once worktree and branch cleanup succeed. |
 
-Replace `<task-id>` with the returned ID. Each visit has its own ID within its phase and functional round. Start the next pass with a fresh ID. Record outcomes such as `passed`, `changes-requested`, `interrupted`, or `blocked` when observed. Leave an unobserved end open. The phase values are `specification`, `implementation`, `verification`, `code-review`, `owner-review`, `amendment`, `acceptance`, `merge`, and `close`. Use `--at` with an ISO-8601 timestamp and timezone when entering an observation later. Both occurrence and recording times are normalized to UTC. An optional `--revision` can name the relevant commit, spec revision, or reviewed tree. Recording an identical observation again preserves the first timestamp.
+The task skill describes the [internal recorder calls](../../.agents/skills/task/SKILL.md#record-task-history). The coordinator runs `new`, `start`, `resume`, `accept`, and the pass `event` and `journal` operations at the corresponding transitions. Internal calls assume the relevant Git checkout and preserve the existing task gates. An already-running unregistered task gets a bootstrap record whose specification start is unknown.
 
-The coordinator records successful acceptance with `event 1.1 acceptance mark --visit acceptance --outcome accepted --round 1`. Record a merge when observed with `event 1.1 merge mark --visit merge --outcome observed --round 1`. If the merge time is known, pass it via `--at`. Otherwise the event marks when the merge was observed. The close script records the apply attempt and records `closed` only after worktree and branch cleanup succeed. It prints a recorder coverage warning if recording fails and preserves the cleanup result. The close preview and workflow dry runs skip instrumentation. Write commands accept `--dry-run` to skip database access entirely.
+Each visit has its own ID within its phase and round. Start the next pass with a fresh ID. Use `--at` with an ISO-8601 timestamp and timezone when entering an observed event later. Both occurrence and recording times are UTC. An optional `--revision` names the applicable commit, spec revision, or reviewed tree.
+
+Dry runs skip recorder writes. The close preview skips recorder calls. A recorder error is reported separately from the task outcome.
 
 Use journal entries for intentional handoff summaries. A finding entry's `--id` equals its `--finding`. Subsequent entries reuse the finding ID and get distinct entry IDs.
 
@@ -42,14 +42,7 @@ Use `verification` and `resolution` for the corresponding follow-ups, and `decis
 
 A local trusted Codex project can load the repository's `.codex/hooks.json`. Open `/hooks` in the CLI, inspect the project commands and trust the exact definitions for the events you want enabled. Check trust again after a definition changes. The hook entry point invokes Node directly. It works outside the app and without installed npm packages. The CLI may read project hook definitions from the main checkout of a linked worktree. [Codex hooks documentation](https://learn.chatgpt.com/docs/hooks)
 
-Add an attribution marker on the first line of a task-associated Codex prompt. Use the task UUID during specification, and use either that ID or its number afterward. Omit the optional pass when the turn spans several activities.
-
-```text
-PMCC task history: 1.1 round 2 pass review-1
-Resume the recorded review.
-```
-
-The `UserPromptSubmit` hook uses the marker to associate the exact turn. It discards the prompt. A prompt containing `dry run only` does not establish a turn binding or record activity. Alternatively, bind exact session and turn IDs using `bind 1.1 --session <session-id> --turn <turn-id> --round 2 --pass review-1 --role coordinator`. For a dedicated synthetic or task-only session, `--entire-session` can replace `--turn`. The submit hook enrolls each normal prompt turn, while dry runs skip enrollment. Remove that scope with `unbind 1.1 --session <session-id> --entire-session` before moving on to unrelated work. Use unbound turns for dry runs or launch the CLI with `PMCC_TASK_HISTORY_DRY_RUN=1` to disable recorder access for all hooks in that run. The explicit `bind` command also accepts model, provider and reasoning effort when known. Subagent starts in different bound rounds, passes or turns have distinct execution IDs. An unbound subagent event can inherit task attribution from an unambiguous open execution. Sessions and turns without an explicit or observed agent link are excluded.
+For automatic attribution, put the ordinary task command on the first prompt line. Once the number is registered, the submit hook binds the observed session and turn to that task, including after resuming in a new session. The task command uses runtime session and turn IDs when available to refine the current round and pass. The first registration and resume can have attribution gaps where the hook or command cannot identify the exact turn or round. Unrelated turns and dry runs are excluded. Subagent starts in different bound rounds, passes or turns have distinct execution IDs. An unbound subagent observation can inherit task attribution from an unambiguous open execution.
 
 ## Interpret the export
 
@@ -73,4 +66,4 @@ The lifecycle and hook fixtures exercise a disposable Git repository, linked wor
 
 ### Installed CLI smoke check
 
-Codex CLI 0.180.0 ran a marked turn in a disposable repository with an isolated Codex configuration and a loopback Responses fixture. Both request hooks reported `session_id`, `thread_id`, `turn_id`, `model`, `kind`, `request_id`, and `attempt_number`. The post hook also supplied `response_id`, `status` and `token_usage`. The recorder paired the two boundaries and kept the completed attempt's 20 input, 0 cached input, 7 output, 2 reasoning output, and 27 total tokens. The payload also exposed the optional cache-write count. The attempt had no observed role, provider or reasoning effort. The smoke check covered the main turn. Subagent identity links, failed attempts, retries, interruptions and missing usage were exercised with deterministic hook fixtures.
+Codex CLI 0.180.0 ran an ordinary `$task start 71.2` turn in a disposable repository with an isolated Codex configuration and a loopback Responses fixture. Both request hooks reported `session_id`, `thread_id`, `turn_id`, `model`, `kind`, `request_id`, and `attempt_number`. The post hook also supplied `response_id`, `status` and `token_usage`. The recorder paired the two boundaries and kept the completed attempt's 20 input, 0 cached input, 7 output, 2 reasoning output, and 27 total tokens. The payload also exposed the optional cache-write count. The native task command identified the coordinator turn automatically. The attempt did not expose provider or reasoning effort. The smoke check covered the main turn. Subagent identity links, failed attempts, retries, interruptions and missing usage were exercised with deterministic hook fixtures.
