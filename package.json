@@ -6,6 +6,7 @@
     "node": "^26.15.1"
   },
   "scripts": {
+    "predev": "node --import tsx scripts/migrate.ts --local-dev",
     "dev": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
+    "@next/env": "16.5.3",
     "@next/eslint-plugin-next": "^16.5.3",
     "@playwright/test": "^1.56.0",
     "@tailwindcss/postcss": "^4.1.0",

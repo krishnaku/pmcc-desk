@@ -9,11 +9,10 @@ Use Node.js 26.15.1 or a newer Node 26 release. With nvm, run `nvm install` from
 ```sh
 nvm install
 npm ci
-npm run db:migrate
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The server listens on loopback. SQLite defaults to `data/pmcc-desk.db`. When updating an existing checkout, run `npm run db:migrate` before starting the app. The account name migration preserves existing accounts and portfolios. To use another file, set `DB_URL` in the shell or copy `.env.example` to `.env.local` and change the value. To create two synthetic accounts and three portfolios after migrating, run `npm run db:seed`.
+Open [localhost:3000](http://localhost:3000). The server listens on loopback. `npm run dev` applies pending local SQLite migrations before starting, using the same environment settings as Next.js. SQLite defaults to `data/pmcc-desk.db`. To use another file, set `DB_URL` in the shell or copy `.env.example` to `.env.local` and change the value. Remote databases require an explicit `npm run db:migrate`. To create two synthetic accounts and three portfolios after migrating, run `npm run db:seed`.
 
 ## Set up brokerage accounts
 
