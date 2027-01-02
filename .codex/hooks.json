@@ -1,0 +1,103 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PreModelRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PostModelRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel) && if test -f \"$root/scripts/task-history/cli.mjs\"; then node \"$root/scripts/task-history/cli.mjs\" hook; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -10,6 +10,20 @@ case "$task" in ''|*[!0-9.]*|.*|*.|*..*) fail "invalid task number" ;; esac
 case "$mode" in --dry-run|--apply) ;; *) fail "expected --dry-run or --apply" ;; esac
 
 [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || fail "run from the main checkout"
+scripts=$(cd "$(dirname "$0")" && pwd)
+if [ "$mode" = --apply ]; then
+  history_cli="$(git rev-parse --show-toplevel)/scripts/task-history/cli.mjs"
+  close_visit="close-$(date -u +%s)-$$"
+  record_close() {
+    if ! message=$(node "$history_cli" event "$task" close "$@" 2>&1); then
+      printf 'Task history coverage gap: %s\n' "$message" >&2
+    fi
+  }
+  record_close start --visit "$close_visit"
+  trap 'status=$?; trap - EXIT; if [ "$status" -ne 0 ]; then
+    record_close end --visit "$close_visit" --outcome failed
+  fi; exit "$status"' EXIT
+fi
 trees=$(git worktree list --porcelain)
 checkout=$(printf '%s\n' "$trees" | awk -v prefix="branch refs/heads/task/$task-" '
   /^worktree / { path = substr($0, 10) }
@@ -24,7 +38,6 @@ base=$(git rev-parse --verify refs/heads/main)
 printf 'Worktree: %s\nBranch: %s\n' "$checkout" "${ref#refs/heads/}"
 git merge-base --is-ancestor "$tip" "$base" || fail "the task tip is not in main's history"
 
-scripts=$(cd "$(dirname "$0")" && pwd)
 if [ "$mode" = --dry-run ]; then
   node "$scripts/close-task-files.mjs" "$checkout" "$base" "$mode"
 fi
@@ -40,4 +53,6 @@ node "$scripts/close-task-files.mjs" "$checkout" "$base" "$mode"
 git worktree remove -- "$checkout"
 # Delete only the ref we verified, and only if it still has the reviewed tip.
 git update-ref -d "$ref" "$tip"
+record_close end --visit "$close_visit" --outcome completed
+record_close mark --visit close --outcome closed
 printf 'Closed task %s.\n' "$task"

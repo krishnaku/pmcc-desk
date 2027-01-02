@@ -82,6 +82,16 @@ Applies from Task 1.1 onward. Task 1.0 keeps its previous workflow with no autom
 6. Require `git status --porcelain --untracked-files=all` to be empty. Record verified SHAs and checkpoint state in the private receipt. On partial failure report BLOCKED, preserve the current state and verify any existing commits before retrying. Never duplicate a checkpoint. If the reviewed tree already equals HEAD’s tree, reuse HEAD.
 7. **Resume** starts the next round at the clean checkpoint HEAD. **Accept** marks the verified revision accepted in the receipt, reports its SHA and ends without another implementation round. Repeated acceptance of that exact unchanged revision is a no-op.
 
+## Record task history
+
+Use the [task history commands](../../../specs/design/task-history-usage.md) for actual workflow transitions. Skip the recorder for every dry run. Resolve the registered task by number. If the recorder became available after specification began and its start is unknown, register a bootstrap history and attach the number. Keep that gap visible.
+
+- Record the start and end of each implementation, verification and code review pass, using distinct visit IDs and the current functional round. Record blocked, interrupted and failed outcomes when observed. Leave an unknown end open. Open owner review after independent PASS and close it when the owner responds or accepts. Start a new round for an approved amendment, and record the amendment and subsequent passes under that round. When recording owner feedback outside an implementation invocation, retain the same task ID and record the actual feedback time.
+- At handoff record concise decisions, paths, tests, and the applicable spec revision or reviewed HEAD and tree. Keep finding IDs stable within a round and append linked implementer responses, verification and reviewer dispositions at each pass. Use intentional summaries only.
+- Bind Codex turns if their identifiers are available, including on a resumed session. Use an explicit task marker for a new turn when practical. If an execution cannot be associated confidently, surface the gap. Keep ordinary task gates and outcomes independent of recorder availability.
+- Record acceptance only after the verified checkpoint. Record merge only when observed, or enter the known earlier occurrence time. The close script records the apply outcome from main after cleanup. Surface recorder failures and gaps in the handoff without masking the underlying outcome.
+
+
 ## Coordinate the work
 
 Follow `AGENTS.md` and the selected task file. Never copy credentials, private exports or databases.

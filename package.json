@@ -15,6 +15,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "task-history": "node scripts/task-history/cli.mjs",
     "check": "npm run lint && npm run typecheck && npm test",
     "db:generate": "npm exec --yes --package=drizzle-kit@0.31.11 --package=drizzle-orm@0.45.2 -- drizzle-kit generate",
     "db:migrate": "node --import tsx scripts/migrate.ts",

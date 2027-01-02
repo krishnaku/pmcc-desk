@@ -18,6 +18,10 @@ The implementation readiness review records earlier findings. Use the current sp
 - Keep the full workflow usable locally without broker credentials or a market-data connection. Missing or stale observations should affect only the metrics and signals that depend on them. Show the observation time and data source.
 - Calculate GTC prices and provide copyable alert instructions. The user places orders and configures alerts in their broker platform. Live feeds, brokerage APIs and automated order or alert management are deferred.
 
+## Record specification milestones
+
+When starting a task specification, register it in the local [task history](specs/design/task-history-usage.md). Reuse the ID for later spec activity, attach the formal number when assigned and record readiness after approval. Record concise decisions and their evidence. Use the task skill for lifecycle and handoff recording after readiness. Skip recording during dry runs.
+
 ## Task pipeline
 
 When the owner requests implementation of a ready task in `specs/tasks/`, the primary agent coordinates this sequence. Planning and documentation requests do not start implementation. Assigned subagents perform only their role and never start another pipeline.
